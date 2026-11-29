@@ -156,6 +156,15 @@
 
   <string key="diagnostics.downloadDir">接收目录</string>
 
+  <string key="diagnostics.discoveryCard">局域网发现</string>
+  <string key="diagnostics.discoveryState">状态</string>
+  <string key="diagnostics.discoveryRx">收包 / 已解析</string>
+  <string key="diagnostics.discoveryRounds">公告轮次</string>
+  <string key="diagnostics.discoveryPeers">在线设备</string>
+  <string key="diagnostics.discoveryAddrs">本机地址</string>
+  <string key="diagnostics.discoveryWifi">Wi-Fi 网卡</string>
+  <string key="diagnostics.discoveryNoWifi">未连接 Wi-Fi</string>
+
 
 
   <string key="diagnostics.on">已开启</string>

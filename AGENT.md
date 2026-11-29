@@ -797,3 +797,24 @@ Win10 用 Acrylic、Win11 用 Mica，观感差别很大，`src/styles/materials.
 - Android→桌面：`start_send` 发 23 B 文件 → 桌面 `Downloads\LanPipe\LanPipe-<ts>\an-send.txt` 落地。
 - 桌面→Android：`adb forward tcp:15311 tcp:53311` + CLI 发 500,000 B → Android 落盘 `Android/data/com.lanpipe.desktop/files/Download/LanPipe/...`。
 - 模拟器无 `wlan0`（只有 `eth0 10.0.2.15`），多播无法跨 QEMU 验证；真机需复验发现。
+
+### 16.17 局域网发现可诊断化（2026-11-29）
+
+**为什么加**
+- 真机反馈「双方都搜不到」，模拟器又因 NAT 无法复现。需要在不接 adb 的情况下区分三类原因：① 一个包都没收到（网络/防火墙/不同子网）；② 收到了但解析失败；③ 收到了也解析了，但对端被自身 id 过滤或超时下线。
+
+**实现**
+- `crates/lanpipe-net/src/discovery.rs`：`DiscoveryHandle` 增加 `rx_packets` / `rx_parsed` / `announce_rounds` 计数（`AtomicU64`）与在线对端、本机地址、Android Wi-Fi 网卡快照；新增 `pub struct DiscoveryDiag` 与 `DiscoveryHandle::diag()`；接收循环前 20 个包打印 `discovery: rx <n>B from <addr>`，解析失败打印 `discovery: 公告解析失败 <e>`。
+- `apps/desktop/src-tauri/src/net.rs`：新增命令 `discovery_diag`，返回 `{running, udpPort, rxPackets, rxParsed, announceRounds, peerCount, localAddrs, wifiIface}`；`lib.rs` 注册；`src/api/tauri.ts` 暴露 `discoveryDiag()`。
+- 诊断页新增「局域网发现」卡片（状态 / 收包·已解析 / 公告轮次 / 在线设备 / 本机地址 / Wi-Fi 网卡），并纳入「复制诊断信息」的 JSON。i18n 新增 `diagnostics.discoveryCard/discoveryState/discoveryRx/discoveryRounds/discoveryPeers/discoveryAddrs/discoveryWifi/discoveryNoWifi`。
+
+**排查结论（模拟器 `lianyu-api35`，QEMU NAT）**
+- 桌面端确实收到 Android 公告：桌面日志 `peer up LanPipe-Device 192.168.100.10:53311`；桌面诊断「收包/已解析」持续增长。
+- Android 端收包链路正常：日志 `discovery: recv loop started on udp 53310`、`discovery: rx 110B from 10.0.2.15:53310`（自身广播回环）。
+- 注入验证：宿主构造与桌面同 id 的 Announce 注入 53310（`adb shell` 会吞掉 JSON 引号，改用 base64 + `nc -u`）→ 日志 `peer up DEBUG-PC 127.0.0.1:53311`，`list_peers` 立即出现该对等体。
+- 反向（桌面公告 → Android）在模拟器里被 QEMU NAT 阻断：`adb emu redir add udp:53310:53310` 后从宿主单播注入桌面形态的 Announce，Android 立即 `peer up WIN-2H1782KNJDF 10.0.2.2:53311`，发送页显示 `WIN-2H1782KNJDF · #002 · 10.0.2.2:53311 · 在线`（`docs/mobile/android-dbg-peer.png`）。说明代码链路本身正常，模拟器限制在 NAT 方向。
+- 结论：真机上若「收包」一直为 0，问题在链路（Windows 防火墙方向、AP 客户端隔离、两端不同子网）；若收包增长但「在线设备」为 0，再查解析与 id 过滤。
+
+**产物**
+- Android release 包更新为含诊断与收包日志的版本：`artifacts\LanPipe_0.1.2_arm64-android.apk`（debug 证书签名，装前需卸载旧包）。
+- 桌面端重建 `target\release\lanpipe.exe` 10,528,256 B；诊断页截图 `docs/screenshots/diagnostics-discovery.png`，Android 诊断页截图 `docs/mobile/android-diagnostics.png`。

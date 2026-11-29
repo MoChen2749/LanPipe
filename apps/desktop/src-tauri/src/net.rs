@@ -340,6 +340,39 @@ pub fn announce_now(app: AppHandle) {
     }
 }
 
+/// 局域网发现诊断快照：区分「一个包都没收到（网络/防火墙）」与「收到但解析失败」，
+/// 并给出发送目标的依据（本机地址、Android 上的 Wi-Fi 网卡）。
+#[tauri::command]
+pub fn discovery_diag(app: AppHandle) -> serde_json::Value {
+    let state = app.state::<NetState>();
+    let handles = state.handles.lock().unwrap_or_else(|e| e.into_inner());
+    match handles.as_ref() {
+        Some(h) => {
+            let d = h.discovery.diag();
+            json!({
+                "running": true,
+                "udpPort": d.udp_port,
+                "rxPackets": d.rx_packets,
+                "rxParsed": d.rx_parsed,
+                "announceRounds": d.announce_rounds,
+                "peerCount": d.peer_count,
+                "localAddrs": d.local_addrs,
+                "wifiIface": d.wifi_iface,
+            })
+        }
+        None => json!({
+            "running": false,
+            "udpPort": 0,
+            "rxPackets": 0,
+            "rxParsed": 0,
+            "announceRounds": 0,
+            "peerCount": 0,
+            "localAddrs": local_ipv4_addrs(),
+            "wifiIface": serde_json::Value::Null,
+        }),
+    }
+}
+
 #[tauri::command]
 pub fn local_info(app: AppHandle) -> Result<serde_json::Value, String> {
     let cfg = crate::settings::snapshot(&app)?;

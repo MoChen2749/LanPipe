@@ -33,6 +33,17 @@ interface Diagnostics {
   firewall: boolean;
 }
 
+interface DiscoveryDiag {
+  running: boolean;
+  udpPort: number;
+  rxPackets: number;
+  rxParsed: number;
+  announceRounds: number;
+  peerCount: number;
+  localAddrs: string[];
+  wifiIface: string | null;
+}
+
 const row = (label: string, value: string) =>
   el("div", { class: "diag-row" }, el("span", { class: "diag-label", text: label }), el("span", { class: "diag-value", text: value }));
 
@@ -44,11 +55,17 @@ export function mountDiagnostics(container: HTMLElement): () => void {
 
   const build = async () => {
     let data: Diagnostics | null = null;
+    let disc: DiscoveryDiag | null = null;
     let error = "";
     try {
       data = await api.diagnostics();
     } catch (err) {
       error = String(err);
+    }
+    try {
+      disc = await api.discoveryDiag();
+    } catch {
+      disc = null;
     }
     if (disposed) return;
     container.replaceChildren();
@@ -114,6 +131,21 @@ export function mountDiagnostics(container: HTMLElement): () => void {
         row(t("diagnostics.downloadDir"), data.downloadDir),
       ),
       band(
+        t("diagnostics.discoveryCard"),
+        ...(disc
+          ? [
+              row(t("diagnostics.discoveryState"), disc.running ? t("diagnostics.on") : t("diagnostics.off")),
+              row(t("diagnostics.discoveryRx"), `${disc.rxPackets} / ${disc.rxParsed}`),
+              row(t("diagnostics.discoveryRounds"), String(disc.announceRounds)),
+              row(t("diagnostics.discoveryPeers"), String(disc.peerCount)),
+              row(t("diagnostics.discoveryAddrs"), disc.localAddrs.join(", ") || "-"),
+              ...(isAndroid
+                ? [row(t("diagnostics.discoveryWifi"), disc.wifiIface ?? t("diagnostics.discoveryNoWifi"))]
+                : []),
+            ]
+          : [row(t("diagnostics.discoveryState"), t("diagnostics.off"))]),
+      ),
+      band(
         t("diagnostics.peers"),
         ...(data.peers.length
           ? data.peers.map((peer) =>
@@ -135,7 +167,7 @@ export function mountDiagnostics(container: HTMLElement): () => void {
         type: "button",
         onclick: () => {
           void navigator.clipboard
-            .writeText(JSON.stringify(data, null, 2))
+            .writeText(JSON.stringify({ ...data, discoveryDiag: disc }, null, 2))
             .then(() => toast(t("diagnostics.copied")))
             .catch((err) => toast(String(err)));
         },

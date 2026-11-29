@@ -21,7 +21,7 @@ pub(crate) fn log(msg: &str) {
     }
 }
 
-pub use discovery::{start_discovery, DiscoveryEvent, DiscoveryHandle, PeerInfo};
+pub use discovery::{start_discovery, DiscoveryDiag, DiscoveryEvent, DiscoveryHandle, PeerInfo};
 pub use transfer::{send_paths, start_receiver, ReceiverHandle, TransferEvent};
 
 /// 公告周期（毫秒）。

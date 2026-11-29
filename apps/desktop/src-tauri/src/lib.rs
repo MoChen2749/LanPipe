@@ -316,6 +316,7 @@ pub fn run() {
             settings::summarize_paths,
             net::list_peers,
             net::announce_now,
+            net::discovery_diag,
             net::scan_last_octet,
             net::local_info,
             net::restart_net,

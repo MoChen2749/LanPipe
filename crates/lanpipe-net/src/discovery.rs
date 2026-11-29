@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -38,11 +39,35 @@ struct Announce {
     port: u16,
 }
 
+/// 发现服务诊断快照（诊断页用，便于真机上判断「收不到广播」还是「解析/过滤」问题）。
+#[derive(Debug, Clone, Serialize)]
+pub struct DiscoveryDiag {
+    pub udp_port: u16,
+    /// 收到的 UDP 报文数（含自身广播回环）。
+    pub rx_packets: u64,
+    /// 成功解析为 Announce 的报文数。
+    pub rx_parsed: u64,
+    /// 已发出的公告轮次。
+    pub announce_rounds: u64,
+    /// 当前在线对端数。
+    pub peer_count: usize,
+    /// 本机非回环 IPv4。
+    pub local_addrs: Vec<String>,
+    /// Android 上实际用于发现/多播的 Wi-Fi 地址。
+    pub wifi_iface: Option<String>,
+}
+
 pub struct DiscoveryHandle {
     pub udp_port: u16,
     tasks: Vec<JoinHandle<()>>,
     /// 触发一次立即公告（前端「刷新」按钮用），不等 2s 周期。
     kick: mpsc::Sender<()>,
+    rx_packets: Arc<AtomicU64>,
+    rx_parsed: Arc<AtomicU64>,
+    announce_rounds: Arc<AtomicU64>,
+    peers: Arc<Mutex<HashMap<String, (PeerInfo, Instant)>>>,
+    local_addrs: Vec<String>,
+    wifi_iface: Option<String>,
 }
 
 impl Drop for DiscoveryHandle {
@@ -57,6 +82,20 @@ impl DiscoveryHandle {
     /// 请求立刻广播一次公告；通道满时忽略（下一次周期公告会补上）。
     pub fn announce_now(&self) {
         let _ = self.kick.try_send(());
+    }
+
+    /// 读取诊断计数（诊断页展示；不阻塞，取不到锁时在线数按 0 处理）。
+    pub fn diag(&self) -> DiscoveryDiag {
+        let peer_count = self.peers.try_lock().map(|m| m.len()).unwrap_or(0);
+        DiscoveryDiag {
+            udp_port: self.udp_port,
+            rx_packets: self.rx_packets.load(Ordering::Relaxed),
+            rx_parsed: self.rx_parsed.load(Ordering::Relaxed),
+            announce_rounds: self.announce_rounds.load(Ordering::Relaxed),
+            peer_count,
+            local_addrs: self.local_addrs.clone(),
+            wifi_iface: self.wifi_iface.clone(),
+        }
     }
 
     pub fn stop(&mut self) {
@@ -130,6 +169,17 @@ pub async fn start_discovery(
 
     let udp = Arc::new(udp);
     let peers: Arc<Mutex<HashMap<String, (PeerInfo, Instant)>>> = Arc::new(Mutex::new(HashMap::new()));
+    let rx_packets = Arc::new(AtomicU64::new(0));
+    let rx_parsed = Arc::new(AtomicU64::new(0));
+    let announce_rounds = Arc::new(AtomicU64::new(0));
+    let local_addrs: Vec<String> = local_ipv4_ifaces()
+        .into_iter()
+        .map(|ip| ip.to_string())
+        .collect();
+    #[cfg(target_os = "android")]
+    let wifi_iface: Option<String> = android_ip.map(|ip| ip.to_string());
+    #[cfg(not(target_os = "android"))]
+    let wifi_iface: Option<String> = None;
     let (tx, rx) = mpsc::unbounded_channel();
     let (kick_tx, mut kick_rx) = mpsc::channel::<()>(4);
 
@@ -137,6 +187,7 @@ pub async fn start_discovery(
     let announce_sock = Arc::clone(&udp);
     let announce_id = device_id.clone();
     let announce_name = device_name.clone();
+    let announce_rounds_tx = Arc::clone(&announce_rounds);
     let announce = tokio::spawn(async move {
         let addrs = local_ipv4_ifaces()
             .into_iter()
@@ -179,6 +230,7 @@ pub async fn start_discovery(
             for target in &targets {
                 let _ = announce_sock.send_to(&payload, *target).await;
             }
+            announce_rounds_tx.fetch_add(1, Ordering::Relaxed);
             tokio::select! {
                 _ = time::sleep(Duration::from_millis(ANNOUNCE_INTERVAL_MS)) => {}
                 Some(()) = kick_rx.recv() => {}
@@ -191,16 +243,33 @@ pub async fn start_discovery(
     let recv_peers = Arc::clone(&peers);
     let recv_tx = tx.clone();
     let self_id = device_id.clone();
+    let rx_packets_rx = Arc::clone(&rx_packets);
+    let rx_parsed_rx = Arc::clone(&rx_parsed);
     let recv = tokio::spawn(async move {
         let mut buf = [0u8; 2048];
+        let mut rx_count: u32 = 0;
+        crate::log(&format!("discovery: recv loop started on udp {udp_port}"));
         loop {
             let (n, from) = match recv_sock.recv_from(&mut buf).await {
                 Ok(v) => v,
-                Err(_) => continue,
+                Err(e) => {
+                    crate::log(&format!("discovery: recv error {e}"));
+                    continue;
+                }
             };
-            let Ok(msg) = serde_json::from_slice::<Announce>(&buf[..n]) else {
-                continue;
+            rx_packets_rx.fetch_add(1, Ordering::Relaxed);
+            if rx_count < 20 {
+                rx_count += 1;
+                crate::log(&format!("discovery: rx {n}B from {from}"));
+            }
+            let msg = match serde_json::from_slice::<Announce>(&buf[..n]) {
+                Ok(m) => m,
+                Err(e) => {
+                    crate::log(&format!("discovery: 公告解析失败 {e}"));
+                    continue;
+                }
             };
+            rx_parsed_rx.fetch_add(1, Ordering::Relaxed);
             if msg.id == self_id {
                 continue;
             }
@@ -250,6 +319,12 @@ pub async fn start_discovery(
             udp_port,
             tasks: vec![announce, recv, sweep],
             kick: kick_tx,
+            rx_packets,
+            rx_parsed,
+            announce_rounds,
+            peers,
+            local_addrs,
+            wifi_iface,
         },
         rx,
     ))

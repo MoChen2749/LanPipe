@@ -77,6 +77,17 @@ export const api = {
   summarizePaths: (paths: string[]) => invoke<PathSummary>("summarize_paths", { paths }),
   listPeers: () => invoke<PeerView[]>("list_peers"),
   announceNow: () => invoke<void>("announce_now"),
+  discoveryDiag: () =>
+    invoke<{
+      running: boolean;
+      udpPort: number;
+      rxPackets: number;
+      rxParsed: number;
+      announceRounds: number;
+      peerCount: number;
+      localAddrs: string[];
+      wifiIface: string | null;
+    }>("discovery_diag"),
   localInfo: () => invoke<LocalInfo>("local_info"),
   restartNet: () => invoke<void>("restart_net"),
   startSend: (target: string, paths: string[], streams?: number) =>
