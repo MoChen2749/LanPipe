@@ -160,6 +160,7 @@
   <string key="diagnostics.discoveryState">状态</string>
   <string key="diagnostics.discoveryRx">收包 / 已解析</string>
   <string key="diagnostics.discoveryRounds">公告轮次</string>
+  <string key="diagnostics.discoveryTxErrors">发送失败</string>
   <string key="diagnostics.discoveryPeers">在线设备</string>
   <string key="diagnostics.discoveryAddrs">本机地址</string>
   <string key="diagnostics.discoveryWifi">Wi-Fi 网卡</string>

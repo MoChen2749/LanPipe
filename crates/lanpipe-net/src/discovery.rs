@@ -49,6 +49,8 @@ pub struct DiscoveryDiag {
     pub rx_parsed: u64,
     /// 已发出的公告轮次。
     pub announce_rounds: u64,
+    /// 公告/回执发送失败次数（权限、无路由、网卡不可用等）。
+    pub tx_errors: u64,
     /// 当前在线对端数。
     pub peer_count: usize,
     /// 本机非回环 IPv4。
@@ -65,6 +67,7 @@ pub struct DiscoveryHandle {
     rx_packets: Arc<AtomicU64>,
     rx_parsed: Arc<AtomicU64>,
     announce_rounds: Arc<AtomicU64>,
+    tx_errors: Arc<AtomicU64>,
     peers: Arc<Mutex<HashMap<String, (PeerInfo, Instant)>>>,
     local_addrs: Vec<String>,
     wifi_iface: Option<String>,
@@ -92,6 +95,7 @@ impl DiscoveryHandle {
             rx_packets: self.rx_packets.load(Ordering::Relaxed),
             rx_parsed: self.rx_parsed.load(Ordering::Relaxed),
             announce_rounds: self.announce_rounds.load(Ordering::Relaxed),
+            tx_errors: self.tx_errors.load(Ordering::Relaxed),
             peer_count,
             local_addrs: self.local_addrs.clone(),
             wifi_iface: self.wifi_iface.clone(),
@@ -172,6 +176,7 @@ pub async fn start_discovery(
     let rx_packets = Arc::new(AtomicU64::new(0));
     let rx_parsed = Arc::new(AtomicU64::new(0));
     let announce_rounds = Arc::new(AtomicU64::new(0));
+    let tx_errors = Arc::new(AtomicU64::new(0));
     let local_addrs: Vec<String> = local_ipv4_ifaces()
         .into_iter()
         .map(|ip| ip.to_string())
@@ -183,24 +188,22 @@ pub async fn start_discovery(
     let (tx, rx) = mpsc::unbounded_channel();
     let (kick_tx, mut kick_rx) = mpsc::channel::<()>(4);
 
-    // 公告循环
+    // 公告循环（payload 同时供接收循环做单播回执）
     let announce_sock = Arc::clone(&udp);
-    let announce_id = device_id.clone();
-    let announce_name = device_name.clone();
-    let announce_rounds_tx = Arc::clone(&announce_rounds);
-    let announce = tokio::spawn(async move {
-        let addrs = local_ipv4_ifaces()
-            .into_iter()
-            .map(|ip| ip.to_string())
-            .collect();
-        let payload = serde_json::to_vec(&Announce {
+    let payload = Arc::new(
+        serde_json::to_vec(&Announce {
             v: 1,
-            addrs,
-            id: announce_id,
-            name: announce_name,
+            addrs: local_ipv4_ifaces().iter().map(|ip| ip.to_string()).collect(),
+            id: device_id.clone(),
+            name: device_name.clone(),
             port: control_port,
         })
-        .unwrap_or_default();
+        .unwrap_or_default(),
+    );
+    let announce_payload = Arc::clone(&payload);
+    let announce_rounds_tx = Arc::clone(&announce_rounds);
+    let announce_errors = Arc::clone(&tx_errors);
+    let announce = tokio::spawn(async move {
         #[cfg(not(target_os = "android"))]
         let senders = build_iface_senders(udp_port);
         #[cfg(target_os = "android")]
@@ -214,12 +217,17 @@ pub async fn start_discovery(
                     // 兜底：没有任何可用网卡时仍试着走默认路由
                     let mcast = SocketAddr::from((MULTICAST_GROUP, udp_port));
                     let bcast = SocketAddr::from(([255, 255, 255, 255], udp_port));
-                    let _ = announce_sock.send_to(&payload, mcast).await;
-                    let _ = announce_sock.send_to(&payload, bcast).await;
+                    if announce_sock.send_to(&announce_payload, mcast).await.is_err()
+                        || announce_sock.send_to(&announce_payload, bcast).await.is_err()
+                    {
+                        announce_errors.fetch_add(1, Ordering::Relaxed);
+                    }
                 } else {
                     for sender in &senders {
                         for target in &sender.targets {
-                            let _ = sender.sock.send_to(&payload, target);
+                            if sender.sock.send_to(&announce_payload, target).is_err() {
+                                announce_errors.fetch_add(1, Ordering::Relaxed);
+                            }
                         }
                     }
                 }
@@ -228,7 +236,9 @@ pub async fn start_discovery(
             // 广播地址按 Wi-Fi 子网计算，避免默认路由落在蜂窝网上。
             #[cfg(target_os = "android")]
             for target in &targets {
-                let _ = announce_sock.send_to(&payload, *target).await;
+                if announce_sock.send_to(&announce_payload, *target).await.is_err() {
+                    announce_errors.fetch_add(1, Ordering::Relaxed);
+                }
             }
             announce_rounds_tx.fetch_add(1, Ordering::Relaxed);
             tokio::select! {
@@ -245,9 +255,14 @@ pub async fn start_discovery(
     let self_id = device_id.clone();
     let rx_packets_rx = Arc::clone(&rx_packets);
     let rx_parsed_rx = Arc::clone(&rx_parsed);
+    let reply_sock = Arc::clone(&udp);
+    let reply_payload = Arc::clone(&payload);
+    let reply_errors = Arc::clone(&tx_errors);
     let recv = tokio::spawn(async move {
         let mut buf = [0u8; 2048];
         let mut rx_count: u32 = 0;
+        // 单播回执节流：同一地址 2 秒内只回一次
+        let mut last_reply: HashMap<SocketAddr, Instant> = HashMap::new();
         crate::log(&format!("discovery: recv loop started on udp {udp_port}"));
         loop {
             let (n, from) = match recv_sock.recv_from(&mut buf).await {
@@ -272,6 +287,19 @@ pub async fn start_discovery(
             rx_parsed_rx.fetch_add(1, Ordering::Relaxed);
             if msg.id == self_id {
                 continue;
+            }
+            // 单播回执：对方能发过来，就说明单播路径可用；回一条自己的公告，
+            // 让「广播被 AP/驱动过滤、但单播可达」的网络也能互相发现。
+            let now = Instant::now();
+            let due = last_reply
+                .get(&from)
+                .map(|t| now.duration_since(*t).as_millis() as u64 >= 2000)
+                .unwrap_or(true);
+            if due {
+                last_reply.insert(from, now);
+                if reply_sock.send_to(&reply_payload, from).await.is_err() {
+                    reply_errors.fetch_add(1, Ordering::Relaxed);
+                }
             }
             let SocketAddr::V4(v4) = from else { continue };
             let peer = PeerInfo {
@@ -322,6 +350,7 @@ pub async fn start_discovery(
             rx_packets,
             rx_parsed,
             announce_rounds,
+            tx_errors,
             peers,
             local_addrs,
             wifi_iface,

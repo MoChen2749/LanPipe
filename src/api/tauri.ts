@@ -84,6 +84,7 @@ export const api = {
       rxPackets: number;
       rxParsed: number;
       announceRounds: number;
+      txErrors: number;
       peerCount: number;
       localAddrs: string[];
       wifiIface: string | null;

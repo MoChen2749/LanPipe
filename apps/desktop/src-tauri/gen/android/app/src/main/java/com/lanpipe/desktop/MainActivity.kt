@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.wifi.WifiManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
@@ -52,6 +54,10 @@ class MainActivity : TauriActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+
+        // 局域网点对点：把本进程的默认网络固定到 Wi-Fi，避免手机开着 VPN/代理（tun 接口）
+        // 时把局域网广播与直连 TCP 都路由进 VPN 隧道，导致「发现不到设备、直连也失败」。
+        bindToWifiNetwork()
 
         onBackPressedDispatcher.addCallback(
             this,
@@ -152,4 +158,30 @@ class MainActivity : TauriActivity() {
             Log.i(TAG, "POST_NOTIFICATIONS granted=$result")
         }
     }
-}
+
+    /**
+     * 把进程默认网络绑定到 Wi-Fi（若当前有 Wi-Fi 网络）。
+     *
+     * Android 的 VPN/代理应用会把进程里的 socket 路由进 tun 接口，局域网工具在这种环境下
+     * 既收不到广播、也连不通同网段设备。这里只做「选择已有的 Wi-Fi 网络并绑定」，
+     * 不主动请求新网络，避免影响用户网络选择。
+     */
+    private fun bindToWifiNetwork() {
+        try {
+            val cm = applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return
+            val wifi = cm.allNetworks.firstOrNull { network ->
+                val caps = cm.getNetworkCapabilities(network) ?: return@firstOrNull false
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+                    !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+            }
+            if (wifi == null) {
+                Log.w(TAG, "bindProcessToNetwork: 当前没有 Wi-Fi 网络")
+                return
+            }
+            val bound = cm.bindProcessToNetwork(wifi)
+            Log.i(TAG, "bindProcessToNetwork(wifi=$wifi) = $bound")
+        } catch (e: Exception) {
+            Log.w(TAG, "bindProcessToNetwork failed", e)
+        }
+    }}

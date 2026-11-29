@@ -133,6 +133,13 @@ export async function sendTo(peer: PeerView): Promise<void> {
     return;
   }
   const name = peer.name || peer.shortId;
+  try {
+    await api.startSend(peer.addr, state.staged, state.settings?.transfer.streams);
+  } catch (err) {
+    // 连接/握手失败时不要切到传输视图，直接提示原因，页面保持原样。
+    toast(t("toast.sendFailed", { message: String(err) }));
+    return;
+  }
   setTransfer({
     direction: "send",
     sessionId: `send-${Date.now()}`,
@@ -147,18 +154,19 @@ export async function sendTo(peer: PeerView): Promise<void> {
     speed: 0,
     state: "active",
   });
-  try {
-    await api.startSend(peer.addr, state.staged, state.settings?.transfer.streams);
-    toast(t("toast.sendStarted"));
-  } catch (err) {
-    toast(String(err));
-  }
+  toast(t("toast.sendStarted"));
 }
 
 export async function sendToAddr(addr: string): Promise<void> {
   const state = getState();
   if (state.staged.length === 0) {
     toast(t("toast.needContent"));
+    return;
+  }
+  try {
+    await api.startSend(addr, state.staged, state.settings?.transfer.streams);
+  } catch (err) {
+    toast(t("toast.sendFailed", { message: String(err) }));
     return;
   }
   setTransfer({
@@ -175,13 +183,9 @@ export async function sendToAddr(addr: string): Promise<void> {
     speed: 0,
     state: "active",
   });
-  try {
-    await api.startSend(addr, state.staged, state.settings?.transfer.streams);
-    toast(t("toast.sendStarted"));
-  } catch (err) {
-    toast(String(err));
-  }
+  toast(t("toast.sendStarted"));
 }
+
 
 export async function revealPath(path: string): Promise<void> {
   try {

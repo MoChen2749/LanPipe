@@ -818,3 +818,20 @@ Win10 用 Acrylic、Win11 用 Mica，观感差别很大，`src/styles/materials.
 **产物**
 - Android release 包更新为含诊断与收包日志的版本：`artifacts\LanPipe_0.1.2_arm64-android.apk`（debug 证书签名，装前需卸载旧包）。
 - 桌面端重建 `target\release\lanpipe.exe` 10,528,256 B；诊断页截图 `docs/screenshots/diagnostics-discovery.png`，Android 诊断页截图 `docs/mobile/android-diagnostics.png`。
+
+### 16.18 真机 VPN 环境下的发现失败与修复（2026-11-29）
+
+**真机数据**
+- 用户真机诊断：收包/已解析 `0/0`、公告轮次 126、在线设备 0；本机地址 `172.30.205.30`（`vgate0`，/32）与 `192.168.1.103`（`wlan0` /24）；Wi-Fi 网卡 `192.168.1.103`。PC 端 `#101`，与手机同为 192.168.1.0/24。
+- 研判：`vgate0` 是 VPN/代理的 tun 接口，Android 的 VPN 会把进程默认路由改到隧道，局域网广播和直连 TCP 都被带走，于是「广播收不到、直连也连不上」。
+
+**修复**
+- 单播回执（`crates/lanpipe-net/src/discovery.rs`）：收到 Announce 后向来源地址单播回执一次（同地址 2 秒节流），用于「多播/广播被 AP 或 VPN 过滤、单播可达」的网络。公告载荷改为 `Arc<Vec<u8>>` 供两个循环共用；新增 `tx_errors`（`AtomicU64`）统计公告与回执发送失败，`DiscoveryDiag` 暴露该字段。
+- 诊断页新增「发送失败」行（`diagnostics.discoveryTxErrors`）；`discovery_diag` 命令返回 `txErrors`。
+- Android 进程网络固定到 Wi-Fi（`gen/android/.../MainActivity.kt` 的 `bindToWifiNetwork()`）：`onCreate` 里从 `ConnectivityManager.allNetworks` 选第一个 `TRANSPORT_WIFI && !TRANSPORT_VPN` 的网络并 `bindProcessToNetwork`，日志 `bindProcessToNetwork(wifi=...)`；无 Wi-Fi 时记录 `当前没有 Wi-Fi 网络`。这样即使手机开着 VPN/代理，LanPipe 的 socket 也走 Wi-Fi。
+- 发送失败不再切页（`src/actions.ts`）：`sendTo`/`sendToAddr` 先 `await api.startSend`，失败只弹 `toast.sendFailed`（带具体错误），成功才 `setTransfer`。修复用户看到的「PC 直连安卓 IP 后界面直接刷新、没有发送」。
+
+**验证**
+- 桌面端重建 `target\release\lanpipe.exe` 10,535,424 B；`discovery_diag` 返回包含 `txErrors`，本机 6 个地址、公告轮次与收包计数正常。
+- 模拟器（无 Wi-Fi 网卡）日志 `bindProcessToNetwork: 当前没有 Wi-Fi 网络`，其余流程不受影响；模拟器同时收到桌面公告并出现设备卡 `WIN-2H1782KNJDF · #010 · 192.168.100.10 · 在线`（`docs/mobile/android-peer-live.png`），说明回执/发现链路在两端都生效。
+- 真机需用户复测：建议先关闭 VPN/代理再试；仍失败时看诊断页「收包」是否增长、以及「发送失败」是否不为 0。

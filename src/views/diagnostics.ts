@@ -39,6 +39,7 @@ interface DiscoveryDiag {
   rxPackets: number;
   rxParsed: number;
   announceRounds: number;
+  txErrors: number;
   peerCount: number;
   localAddrs: string[];
   wifiIface: string | null;
@@ -137,6 +138,7 @@ export function mountDiagnostics(container: HTMLElement): () => void {
               row(t("diagnostics.discoveryState"), disc.running ? t("diagnostics.on") : t("diagnostics.off")),
               row(t("diagnostics.discoveryRx"), `${disc.rxPackets} / ${disc.rxParsed}`),
               row(t("diagnostics.discoveryRounds"), String(disc.announceRounds)),
+              row(t("diagnostics.discoveryTxErrors"), `${disc.txErrors}`),
               row(t("diagnostics.discoveryPeers"), String(disc.peerCount)),
               row(t("diagnostics.discoveryAddrs"), disc.localAddrs.join(", ") || "-"),
               ...(isAndroid
