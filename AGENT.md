@@ -780,8 +780,8 @@ Win10 用 Acrylic、Win11 用 Mica，观感差别很大，`src/styles/materials.
 **Android 发现（真机收不到的关键修正）**
 - 蜂窝网优先会发错网卡：新增 `android_preferred_ipv4()`，优先 `wlan*`（跳过 `rmnet/ccmni/pdp/tun/ipsec`，回退默认路由 IP），并用 `SockRef::set_multicast_if_v4` 把多播出口固定到 Wi-Fi、在该 IP 上 `join_multicast_v4`。
 - 公告目标改为「多播组 + Wi-Fi 子网定向广播 + 255.255.255.255」；Android 一律走 tokio socket 发送（不再建 raw std socket）。
-- 网络层日志可通过 `lanpipe_net::set_logger(fn(&str))` 接进宿主日志；Android 上 `eprintln!` 不进 logcat 也不进日志文件，因此改为回调写 `cache/LanPipe/lanpipe.log`，启动时会记录：
-  `discovery: android multicast iface <ip>`、`discovery: android announce targets [...]`、`net: local ipv4 [...] short_id NNN`。真机排障可 `adb shell run-as com.lanpipe.desktop cat cache/LanPipe/lanpipe.log`。
+- 网络层日志可通过 `lanpipe_net::set_logger(fn(&str))` 接进宿主日志；Android 上 `eprintln!` 不进 logcat 也不进日志文件，因此改为回调写日志文件。Android 日志固定写到 `/storage/emulated/0/Android/data/com.lanpipe.desktop/files/lanpipe.log`（应用外部私有目录，数据线/文件管理器可直接取，release 包也能读），启动时会记录：
+  `discovery: android multicast iface <ip>`、`discovery: android announce targets [...]`、`net: local ipv4 [...] short_id NNN`。真机排障读取该文件即可。
 
 **短 ID 扫描体验**
 - 原先 `scan_last_octet` 后整页重绘导致输入框清空、页面跳顶；改为模块级 `ipDraft` 保留输入 + `setHint()` 就地更新 `#direct-hint`，连接按钮有「连接中…」态。扫描到恰好 1 台且已暂存文件时直接进入发送。

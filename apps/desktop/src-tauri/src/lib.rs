@@ -42,6 +42,14 @@ static LOG_FILE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 const BUILT_AT_SECS: &str = include_str!(concat!(env!("OUT_DIR"), "/built_at.txt"));
 
 fn log_path() -> std::path::PathBuf {
+    // Android：写到应用外部私有目录，用户用文件管理器/数据线就能取到日志（release 包不可 run-as）
+    #[cfg(target_os = "android")]
+    {
+        let dir = std::path::PathBuf::from("/storage/emulated/0/Android/data/com.lanpipe.desktop/files");
+        if std::fs::create_dir_all(&dir).is_ok() {
+            return dir.join("lanpipe.log");
+        }
+    }
     let name = LOG_FILE
         .get()
         .map(String::as_str)
