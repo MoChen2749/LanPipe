@@ -76,6 +76,7 @@ export const api = {
   checkDownloadDir: (dir: string) => invoke<string>("check_download_dir", { dir }),
   summarizePaths: (paths: string[]) => invoke<PathSummary>("summarize_paths", { paths }),
   listPeers: () => invoke<PeerView[]>("list_peers"),
+  announceNow: () => invoke<void>("announce_now"),
   localInfo: () => invoke<LocalInfo>("local_info"),
   restartNet: () => invoke<void>("restart_net"),
   startSend: (target: string, paths: string[], streams?: number) =>

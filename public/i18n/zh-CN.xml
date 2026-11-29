@@ -303,6 +303,8 @@
 
 
   <string key="devices.refresh">刷新</string>
+<string key="devices.searching">搜索中…</string>
+<string key="devices.refreshHint">重新搜索同一局域网内的设备</string>
 
 
 
@@ -343,6 +345,7 @@
 
 
   <string key="direct.connect">连接</string>
+<string key="direct.connecting">连接中…</string>
 
 
 

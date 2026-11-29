@@ -307,6 +307,7 @@ pub fn run() {
             settings::check_download_dir,
             settings::summarize_paths,
             net::list_peers,
+            net::announce_now,
             net::scan_last_octet,
             net::local_info,
             net::restart_net,

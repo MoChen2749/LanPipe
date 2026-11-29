@@ -4,6 +4,23 @@ pub mod discovery;
 pub mod journal;
 pub mod transfer;
 
+use std::sync::OnceLock;
+
+static LOGGER: OnceLock<fn(&str)> = OnceLock::new();
+
+/// 注册日志回调，让宿主应用把网络层日志写进自己的日志文件（移动端 logcat 读不到 eprintln）。
+pub fn set_logger(f: fn(&str)) {
+    let _ = LOGGER.set(f);
+}
+
+/// 网络层内部日志：设置了回调就走回调，否则退回 stderr。
+pub(crate) fn log(msg: &str) {
+    match LOGGER.get() {
+        Some(f) => f(msg),
+        None => eprintln!("[lanpipe] {msg}"),
+    }
+}
+
 pub use discovery::{start_discovery, DiscoveryEvent, DiscoveryHandle, PeerInfo};
 pub use transfer::{send_paths, start_receiver, ReceiverHandle, TransferEvent};
 

@@ -26,6 +26,9 @@
   --android-tab-indicator: var(--accent-soft);
   /* 触摸目标统一放大到 44dp（视觉可小于 44，用 padding 补足） */
   --control-h: 44px;
+  /* 移动端阴影收敛：默认 Fluent 双层阴影在手机屏幕上偏硬，改为大半径低透明 */
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 14px rgba(0, 0, 0, 0.07);
+  --shadow-card-hover: 0 2px 4px rgba(0, 0, 0, 0.05), 0 8px 22px rgba(0, 0, 0, 0.1);
 }
 
 :root[data-platform="android"][data-theme="dark"] {
@@ -35,6 +38,8 @@
   --android-state-pressed-strong: rgba(255, 255, 255, 0.1);
   --android-scrim: rgba(0, 0, 0, 0.56);
   --android-sheet-shadow: 0 -8px 24px rgba(0, 0, 0, 0.32);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 18px rgba(0, 0, 0, 0.35);
+  --shadow-card-hover: 0 2px 6px rgba(0, 0, 0, 0.34), 0 10px 26px rgba(0, 0, 0, 0.4);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -45,6 +50,8 @@
     --android-state-pressed-strong: rgba(255, 255, 255, 0.1);
     --android-scrim: rgba(0, 0, 0, 0.56);
     --android-sheet-shadow: 0 -8px 24px rgba(0, 0, 0, 0.32);
+    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 18px rgba(0, 0, 0, 0.35);
+    --shadow-card-hover: 0 2px 6px rgba(0, 0, 0, 0.34), 0 10px 26px rgba(0, 0, 0, 0.4);
   }
 }
 
@@ -319,6 +326,21 @@
   gap: var(--android-gap);
 }
 
+/* 单列布局下所有卡片都拉满内容宽度；桌面端「IP 直连卡 align-self:start」不能用在这里 */
+:root[data-platform="android"] .send-grid > .staged-card,
+:root[data-platform="android"] .send-grid > .device-panel,
+:root[data-platform="android"] .send-grid .card-devices,
+:root[data-platform="android"] .send-grid .card-direct {
+  align-self: stretch;
+  width: 100%;
+  max-width: none;
+}
+
+/* device-panel 内部已用 gap 控制间距，去掉 .card + .card 的额外外边距 */
+:root[data-platform="android"] .device-panel > .card + .card {
+  margin-top: 0;
+}
+
 :root[data-platform="android"] .dropzone {
   display: none;
 }
@@ -398,11 +420,11 @@
 }
 
 :root[data-platform="android"] .settings-actions {
-  position: sticky;
-  bottom: 0;
-  z-index: 10;
-  padding: 12px 0 4px;
-  background: var(--bg);
+  /* 不要半透明遮罩带：按钮本身贴在内容底部，滚动时随页面移动 */
+  position: static;
+  z-index: auto;
+  padding: 4px 0 8px;
+  background: transparent;
 }
 
 :root[data-platform="android"] .settings-actions .btn {

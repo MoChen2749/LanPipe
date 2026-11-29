@@ -41,6 +41,8 @@ struct Announce {
 pub struct DiscoveryHandle {
     pub udp_port: u16,
     tasks: Vec<JoinHandle<()>>,
+    /// 触发一次立即公告（前端「刷新」按钮用），不等 2s 周期。
+    kick: mpsc::Sender<()>,
 }
 
 impl Drop for DiscoveryHandle {
@@ -52,6 +54,11 @@ impl Drop for DiscoveryHandle {
 }
 
 impl DiscoveryHandle {
+    /// 请求立刻广播一次公告；通道满时忽略（下一次周期公告会补上）。
+    pub fn announce_now(&self) {
+        let _ = self.kick.try_send(());
+    }
+
     pub fn stop(&mut self) {
         for t in &self.tasks {
             t.abort();
@@ -81,22 +88,50 @@ pub async fn start_discovery(
     #[cfg(not(target_os = "android"))]
     udp.set_multicast_loop_v4(true).ok();
     let group = Ipv4Addr::from(MULTICAST_GROUP);
-    if let Err(e) = udp.join_multicast_v4(group, Ipv4Addr::UNSPECIFIED) {
+    // Android 上默认接口可能是蜂窝网：显式把多播出口固定到 Wi-Fi 网卡，
+    // 否则公告从移动数据发出，同网段的桌面端收不到。
+    #[cfg(target_os = "android")]
+    let android_ip = android_preferred_ipv4();
+    #[cfg(target_os = "android")]
+    match android_ip {
+        Some(ip) => {
+            // 多播出口固定到 Wi-Fi，否则默认路由可能落在蜂窝网上
+            socket2::SockRef::from(&udp).set_multicast_if_v4(&ip).ok();
+            crate::log(&format!("discovery: android multicast iface {ip}"));
+        }
+        None => crate::log("discovery: android 未找到 Wi-Fi 网卡（可能未连 Wi-Fi）"),
+    }
+    let join_ip = {
+        #[cfg(target_os = "android")]
+        {
+            android_ip.unwrap_or(Ipv4Addr::UNSPECIFIED)
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            Ipv4Addr::UNSPECIFIED
+        }
+    };
+    if let Err(e) = udp.join_multicast_v4(group, join_ip) {
         // 多播加入失败不致命，仍可用广播与手动 IP
-        eprintln!("[lanpipe] 加入多播组失败(默认接口): {e}");
+        crate::log(&format!("discovery: 加入多播组失败(默认接口): {e}"));
+        #[cfg(target_os = "android")]
+        {
+            let _ = udp.join_multicast_v4(group, Ipv4Addr::UNSPECIFIED);
+        }
     }
     // 每块非回环网卡都加入多播组：Windows 上默认只挑一个接口，跨网段/VPN 多网卡时会漏收。
     // Android 上默认接口的加入已覆盖全部流量，逐网卡重复加入会返回 EADDRINUSE。
     #[cfg(not(target_os = "android"))]
     for iface in local_ipv4_ifaces() {
         if let Err(e) = udp.join_multicast_v4(group, iface) {
-            eprintln!("[lanpipe] 加入多播组失败({iface}): {e}");
+            crate::log(&format!("discovery: 加入多播组失败({iface}): {e}"));
         }
     }
 
     let udp = Arc::new(udp);
     let peers: Arc<Mutex<HashMap<String, (PeerInfo, Instant)>>> = Arc::new(Mutex::new(HashMap::new()));
     let (tx, rx) = mpsc::unbounded_channel();
+    let (kick_tx, mut kick_rx) = mpsc::channel::<()>(4);
 
     // 公告循环
     let announce_sock = Arc::clone(&udp);
@@ -115,22 +150,39 @@ pub async fn start_discovery(
             port: control_port,
         })
         .unwrap_or_default();
+        #[cfg(not(target_os = "android"))]
         let senders = build_iface_senders(udp_port);
+        #[cfg(target_os = "android")]
+        let targets = android_announce_targets(udp_port);
+        #[cfg(target_os = "android")]
+        crate::log(&format!("discovery: android announce targets {targets:?}"));
         loop {
-            if senders.is_empty() {
-                // 兜底：没有任何可用网卡时仍试着走默认路由
-                let mcast = SocketAddr::from((MULTICAST_GROUP, udp_port));
-                let bcast = SocketAddr::from(([255, 255, 255, 255], udp_port));
-                let _ = announce_sock.send_to(&payload, mcast).await;
-                let _ = announce_sock.send_to(&payload, bcast).await;
-            } else {
-                for sender in &senders {
-                    for target in &sender.targets {
-                        let _ = sender.sock.send_to(&payload, target);
+            #[cfg(not(target_os = "android"))]
+            {
+                if senders.is_empty() {
+                    // 兜底：没有任何可用网卡时仍试着走默认路由
+                    let mcast = SocketAddr::from((MULTICAST_GROUP, udp_port));
+                    let bcast = SocketAddr::from(([255, 255, 255, 255], udp_port));
+                    let _ = announce_sock.send_to(&payload, mcast).await;
+                    let _ = announce_sock.send_to(&payload, bcast).await;
+                } else {
+                    for sender in &senders {
+                        for target in &sender.targets {
+                            let _ = sender.sock.send_to(&payload, target);
+                        }
                     }
                 }
             }
-            time::sleep(Duration::from_millis(ANNOUNCE_INTERVAL_MS)).await;
+            // Android 一律走 tokio socket：出口网卡已通过 IP_MULTICAST_IF 固定到 Wi-Fi，
+            // 广播地址按 Wi-Fi 子网计算，避免默认路由落在蜂窝网上。
+            #[cfg(target_os = "android")]
+            for target in &targets {
+                let _ = announce_sock.send_to(&payload, *target).await;
+            }
+            tokio::select! {
+                _ = time::sleep(Duration::from_millis(ANNOUNCE_INTERVAL_MS)) => {}
+                Some(()) = kick_rx.recv() => {}
+            }
         }
     });
 
@@ -197,6 +249,7 @@ pub async fn start_discovery(
         DiscoveryHandle {
             udp_port,
             tasks: vec![announce, recv, sweep],
+            kick: kick_tx,
         },
         rx,
     ))
@@ -224,12 +277,14 @@ fn local_ipv4_ifaces() -> Vec<Ipv4Addr> {
     out
 }
 
+#[cfg(not(target_os = "android"))]
 struct IfaceSender {
     sock: std::net::UdpSocket,
     targets: Vec<SocketAddr>,
 }
 
 /// 为每块网卡建一个发送 socket，并把多播出口固定到该网卡上（避免公告全从 WSL/VPN 虚拟网卡发出）。
+#[cfg(not(target_os = "android"))]
 fn build_iface_senders(udp_port: u16) -> Vec<IfaceSender> {
     let mut senders = Vec::new();
     let Ok(ifaces) = if_addrs::get_if_addrs() else {
@@ -276,6 +331,7 @@ fn build_iface_senders(udp_port: u16) -> Vec<IfaceSender> {
 }
 
 /// 由网卡掩码推算子网定向广播地址。
+#[cfg(not(target_os = "android"))]
 fn subnet_broadcast(iface: if_addrs::Interface) -> Option<Ipv4Addr> {
     match iface.addr {
         if_addrs::IfAddr::V4(v4) => {
@@ -316,6 +372,56 @@ fn pick_peer_addr(src: Ipv4Addr, advertised: &[String], port: u16) -> SocketAddr
 fn same_24(a: Ipv4Addr, b: Ipv4Addr) -> bool {
     let (a, b) = (a.octets(), b.octets());
     a[0] == b[0] && a[1] == b[1] && a[2] == b[2]
+}
+
+/// Android：优先取 Wi-Fi 网卡地址（wlan*），避开蜂窝与 VPN 虚拟网卡。
+#[cfg(target_os = "android")]
+fn android_preferred_ipv4() -> Option<Ipv4Addr> {
+    let mut fallback = None;
+    if let Ok(ifaces) = if_addrs::get_if_addrs() {
+        for iface in ifaces {
+            if iface.is_loopback() {
+                continue;
+            }
+            let std::net::IpAddr::V4(ip) = iface.ip() else {
+                continue;
+            };
+            let name = iface.name.to_ascii_lowercase();
+            if name.starts_with("wlan") {
+                return Some(ip);
+            }
+            let cellular = name.starts_with("rmnet")
+                || name.starts_with("ccmni")
+                || name.starts_with("pdp")
+                || name.starts_with("tun")
+                || name.starts_with("ipsec");
+            if fallback.is_none() && !cellular {
+                fallback = Some(ip);
+            }
+        }
+    }
+    fallback.or_else(primary_local_ip)
+}
+
+/// Android：公告目标 = 多播组 + Wi-Fi 子网定向广播 + 受限广播。
+#[cfg(target_os = "android")]
+fn android_announce_targets(udp_port: u16) -> Vec<SocketAddr> {
+    let mut out = vec![SocketAddr::from((MULTICAST_GROUP, udp_port))];
+    if let Some(ip) = android_preferred_ipv4() {
+        if let Ok(ifaces) = if_addrs::get_if_addrs() {
+            for iface in ifaces {
+                if let if_addrs::IfAddr::V4(v4) = &iface.addr {
+                    if v4.ip == ip {
+                        let bcast = Ipv4Addr::from(u32::from(ip) | !u32::from(v4.netmask));
+                        out.push(SocketAddr::V4(SocketAddrV4::new(bcast, udp_port)));
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    out.push(SocketAddr::from(([255, 255, 255, 255], udp_port)));
+    out
 }
 
 /// 默认路由出口的本地 IPv4（不实际发包）。

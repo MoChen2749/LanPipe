@@ -199,6 +199,7 @@ fn trace(msg: &str) {
 
 /// 启动发现 + 接收监听（会先停掉旧实例）。
 pub async fn start(app: &AppHandle) -> Result<(), String> {
+    lanpipe_net::set_logger(crate::log);
     trace("net: start begin");
     stop(app);
     trace("net: stop done");
@@ -215,6 +216,11 @@ pub async fn start(app: &AppHandle) -> Result<(), String> {
     )
     .await?;
     trace("net: discovery ready");
+    trace(&format!(
+        "net: local ipv4 {:?} short_id {}",
+        local_ipv4_addrs(),
+        local_short_id()
+    ));
 
     let bind: std::net::SocketAddr = format!("0.0.0.0:{}", cfg.listen.tcp)
         .parse()
@@ -322,6 +328,16 @@ pub(crate) fn interface_details() -> Vec<serde_json::Value> {
 #[tauri::command]
 pub fn list_peers(app: AppHandle) -> Vec<PeerView> {
     peers_snapshot(&app)
+}
+
+/// 「刷新设备」按钮：立刻广播一次公告，不等 2s 周期。
+#[tauri::command]
+pub fn announce_now(app: AppHandle) {
+    let state = app.state::<NetState>();
+    let handles = state.handles.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(h) = handles.as_ref() {
+        h.discovery.announce_now();
+    }
 }
 
 #[tauri::command]

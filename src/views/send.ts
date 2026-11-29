@@ -9,7 +9,7 @@ import {
   clearStaged,
   pickFiles,
   pickFolder,
-  refreshPeers,
+  refreshPeersNow,
   removeStaged,
   scanOctet,
   sendTo,
@@ -18,20 +18,22 @@ import {
 } from "../actions";
 
 let ipHint = "";
+let ipDraft = "";
+let connecting = false;
 const IPV4 = /^(\d{1,3}\.){3}\d{1,3}(:\d{2,5})?$/;
 
 export function mountSend(container: HTMLElement): () => void {
   const render = () =>
     withFocusPreserved(() => {
       clear(container);
-      container.append(build(render));
+      container.append(build());
     });
   const unsub = subscribe(render);
   render();
   return unsub;
 }
 
-function build(rerender: () => void): HTMLElement {
+function build(): HTMLElement {
   const state = getState();
   const staged = state.staged;
   const summary = state.stagedSummary;
@@ -140,6 +142,34 @@ function build(rerender: () => void): HTMLElement {
     ),
   );
 
+  // 刷新按钮：点击后置灰、图标旋转，最多等 2.6s 收集公告后恢复。
+  const refreshIcon = el("span", { class: "btn-icon" }, svgIcon(icons.refresh, 14));
+  const refreshLabel = el("span", { text: t("devices.refresh") });
+  const refreshBtn = el(
+    "button",
+    { class: "btn ghost small", type: "button", title: t("devices.refreshHint") },
+    refreshIcon,
+    refreshLabel,
+  ) as HTMLButtonElement;
+  let refreshing = false;
+  refreshBtn.addEventListener("click", () => {
+    if (refreshing) return;
+    refreshing = true;
+    refreshBtn.disabled = true;
+    refreshBtn.classList.add("busy");
+    refreshLabel.textContent = t("devices.searching");
+    void refreshPeersNow()
+      .then((found) => {
+        if (!found && getState().peers.length === 0) toast(t("devices.empty"));
+      })
+      .finally(() => {
+        refreshing = false;
+        refreshBtn.disabled = false;
+        refreshBtn.classList.remove("busy");
+        refreshLabel.textContent = t("devices.refresh");
+      });
+  });
+
   const deviceCard = el(
     "section",
     { class: "card card-devices", id: "devices-card" },
@@ -148,12 +178,7 @@ function build(rerender: () => void): HTMLElement {
       { class: "card-head" },
       el("span", { class: "card-title", text: t("devices.title") }),
       el("span", { class: "spacer" }),
-      el(
-        "button",
-        { class: "btn ghost small", type: "button", onclick: () => void refreshPeers() },
-        svgIcon(icons.refresh, 14),
-        t("devices.refresh"),
-      ),
+      refreshBtn,
     ),
     state.peers.length > 0
       ? el("div", { class: "device-list" }, ...state.peers.map((peer) => deviceRow(peer)))
@@ -172,34 +197,68 @@ function build(rerender: () => void): HTMLElement {
     autocomplete: "off",
     spellcheck: "false",
   }) as HTMLInputElement;
+  input.value = ipDraft;
+  input.addEventListener("input", () => {
+    ipDraft = input.value;
+  });
 
-  const connect = async () => {
-    const raw = input.value.trim();
-    if (/^\d{1,3}$/.test(raw)) {
-      const octet = Number(raw);
-      if (octet > 255) {
-        ipHint = t("direct.invalid");
-      } else {
-        ipHint = t("direct.scanning", { target: `*.${String(octet).padStart(3, "0")}` });
-        const found = await scanOctet(octet);
-        ipHint = found.length
-          ? t("direct.found", { count: found.length })
-          : t("direct.none");
-      }
-      rerender();
-      return;
-    }
-    if (!IPV4.test(raw)) {
-      ipHint = t("direct.invalid");
-      rerender();
-      return;
-    }
-    const tcp = getState().settings?.listen.tcp ?? 53311;
-    const addr = raw.includes(":") ? raw : `${raw}:${tcp}`;
-    ipHint = addr;
-    await sendToAddr(addr);
-    rerender();
+  const hintNode = el("p", {
+    class: "hint",
+    id: "direct-hint",
+    text: ipHint || t("direct.hint"),
+  });
+  const setHint = (text: string) => {
+    ipHint = text;
+    const node = document.getElementById("direct-hint");
+    if (node) node.textContent = text;
+    else hintNode.textContent = text;
   };
+
+  const connectBtn = el("button", { class: "btn", type: "button" }, t("direct.connect")) as HTMLButtonElement;
+  const connect = async () => {
+    if (connecting) return;
+    const raw = input.value.trim();
+    if (!raw) {
+      setHint(t("direct.invalid"));
+      return;
+    }
+    connecting = true;
+    connectBtn.disabled = true;
+    connectBtn.classList.add("busy");
+    connectBtn.textContent = t("direct.connecting");
+    try {
+      if (/^\d{1,3}$/.test(raw)) {
+        const octet = Number(raw);
+        if (octet > 255) {
+          setHint(t("direct.invalid"));
+          return;
+        }
+        setHint(t("direct.scanning", { target: `*.${String(octet).padStart(3, "0")}` }));
+        const found = await scanOctet(octet);
+        if (found.length === 1 && getState().staged.length > 0) {
+          setHint(t("direct.found", { count: 1 }));
+          await sendTo(found[0]);
+          return;
+        }
+        setHint(found.length ? t("direct.found", { count: found.length }) : t("direct.none"));
+        return;
+      }
+      if (!IPV4.test(raw)) {
+        setHint(t("direct.invalid"));
+        return;
+      }
+      const tcp = getState().settings?.listen.tcp ?? 53311;
+      const addr = raw.includes(":") ? raw : `${raw}:${tcp}`;
+      setHint(addr);
+      await sendToAddr(addr);
+    } finally {
+      connecting = false;
+      connectBtn.disabled = false;
+      connectBtn.classList.remove("busy");
+      connectBtn.textContent = t("direct.connect");
+    }
+  };
+  connectBtn.addEventListener("click", () => void connect());
   input.addEventListener("keydown", (event) => {
     if (event.key === "Enter") void connect();
   });
@@ -208,13 +267,8 @@ function build(rerender: () => void): HTMLElement {
     "section",
     { class: "card card-direct" },
     el("div", { class: "card-head" }, el("span", { class: "card-title", text: t("direct.title") })),
-    el(
-      "div",
-      { class: "direct-row" },
-      input,
-      el("button", { class: "btn", type: "button", onclick: () => void connect() }, t("direct.connect")),
-    ),
-    el("p", { class: "hint", text: ipHint || t("direct.hint") }),
+    el("div", { class: "direct-row" }, input, connectBtn),
+    hintNode,
   );
 
   const sideCol = el("div", { class: "device-panel" }, deviceCard, directCard);

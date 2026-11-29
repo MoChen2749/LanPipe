@@ -45,6 +45,28 @@ export async function refreshPeers(): Promise<void> {
   }
 }
 
+/// 「刷新设备」：立刻广播一次公告，并在超时窗口内轮询设备列表。
+/// 返回窗口内是否出现了新设备。
+export async function refreshPeersNow(timeoutMs = 2600): Promise<boolean> {
+  const before = getState().peers.length;
+  try {
+    await api.announceNow();
+  } catch {
+    /* 发现服务未就绪时仍走下面的轮询 */
+  }
+  const deadline = Date.now() + timeoutMs;
+  let seen = false;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await refreshPeers();
+    if (getState().peers.length > before) {
+      seen = true;
+      break;
+    }
+  }
+  return seen;
+}
+
 export function handleTransferEvent(event: Parameters<typeof applyTransferEvent>[0]): void {
   applyTransferEvent(event);
 }

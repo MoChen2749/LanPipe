@@ -768,4 +768,32 @@ Win10 用 Acrylic、Win11 用 Mica，观感差别很大，`src/styles/materials.
   - 端到端接收：Windows CLI `lanpipe-cli send 127.0.0.1:15311 <file>`（`adb forward tcp:15311 tcp:53311`）→ Android 接收页显示「已完成 100% 1/1 文件 488 KiB」，落盘 `Android/data/com.lanpipe.desktop/files/Download/LanPipe/LanPipe-<ts>/`；
   - 截图：`docs/mobile/android-emulator.png`（发送页）、`docs/mobile/android-receive.png`（接收完成）。完整记录见 `docs/mobile/android-verification.md`。
 - 构建环境（本机沙箱必需）：`CARGO_HOME=F:\Projects\.lanpipe-build\cargo-home`、`GRADLE_USER_HOME=...\gradle-home`、`TEMP=...\tmp`、`ANDROID_USER_HOME=...\android-home`（只设这一个）；`ANDROID_HOME`/`NDK_HOME` 见 §16.15 上文。
-- 已知限制：SAF 为拷贝语义（大文件有耗时与空间成本）；前台服务目前是骨架（未承载真实传输）；移动端无 Mica/Acrylic、无托盘；模拟器上多播发现不可用（真机需复验）；Android 16 本地网络权限未适配；未做真机与签名发布。
+- 已知限制：SAF 为拷贝语义（大文件有耗时与空间成本）；前台服务目前是骨架（未承载真实传输）；移动端无 Mica/Acrylic、无托盘；模拟器上多播发现不可用（真机需复验）；Android 16 本地网络权限未实现；未做真机与签名发布。
+
+### 16.16 设备发现刷新交互与 Android 发现修正（2026-11-29）
+
+**刷新按钮（桌面 + Android）**
+- `DiscoveryHandle` 增加 `kick` 通道与 `announce_now()`，点击刷新立即广播一次（不再等 2 s 周期）：公告循环用 `tokio::select!` 同时等 `sleep(ANNOUNCE_INTERVAL_MS)` 与 kick。
+- 前端 `actions.refreshPeersNow(timeoutMs = 2600)`：先 `announce_now`，再每 400 ms `list_peers`，发现新设备或超时返回；按钮点击后 `disabled + .busy`，图标 `lp-spin` 旋转、文案「搜索中…」，超时后恢复。
+- i18n 新增 `devices.searching`、`devices.refreshHint`、`direct.connecting`；`motion.css` 新增 `@keyframes lp-spin`、`.btn-icon`（reduced-motion 下 2000 ms）。
+
+**Android 发现（真机收不到的关键修正）**
+- 蜂窝网优先会发错网卡：新增 `android_preferred_ipv4()`，优先 `wlan*`（跳过 `rmnet/ccmni/pdp/tun/ipsec`，回退默认路由 IP），并用 `SockRef::set_multicast_if_v4` 把多播出口固定到 Wi-Fi、在该 IP 上 `join_multicast_v4`。
+- 公告目标改为「多播组 + Wi-Fi 子网定向广播 + 255.255.255.255」；Android 一律走 tokio socket 发送（不再建 raw std socket）。
+- 网络层日志可通过 `lanpipe_net::set_logger(fn(&str))` 接进宿主日志；Android 上 `eprintln!` 不进 logcat 也不进日志文件，因此改为回调写 `cache/LanPipe/lanpipe.log`，启动时会记录：
+  `discovery: android multicast iface <ip>`、`discovery: android announce targets [...]`、`net: local ipv4 [...] short_id NNN`。真机排障可 `adb shell run-as com.lanpipe.desktop cat cache/LanPipe/lanpipe.log`。
+
+**短 ID 扫描体验**
+- 原先 `scan_last_octet` 后整页重绘导致输入框清空、页面跳顶；改为模块级 `ipDraft` 保留输入 + `setHint()` 就地更新 `#direct-hint`，连接按钮有「连接中…」态。扫描到恰好 1 台且已暂存文件时直接进入发送。
+
+**Android UI 修正**
+- 设置页保存按钮外的横跨卡片背景遮罩带：`.settings-actions` 改 `position: static; background: transparent`。
+- 主页 IP 直连卡窄于上方卡片：`.send-grid .card-direct { align-self: stretch; width: 100% }`（桌面端的 `align-self:start` 在单列布局下会缩窄）。
+- 阴影生硬：Android 根变量换为柔和两层阴影 `0 1px 2px rgba(0,0,0,.04), 0 4px 14px rgba(0,0,0,.07)`（深色对应提高透明度）。
+
+**验证（模拟器 `lianyu-api35`，双 ABI）**
+- 刷新按钮：点击后置灰 + 图标旋转 + 「搜索中…」（`docs/mobile/android-refresh-busy.png`）；设置页底部无遮罩带（`docs/mobile/android-settings-bottom.png`）；IP 直连卡与上方卡片等宽（`docs/mobile/android-send-ip.png`）。
+- 短 ID 扫描：输入 `002` → 「发现 1 台设备」，输入框保留、页面不跳动（`docs/mobile/android-scan-002.png`）。
+- Android→桌面：`start_send` 发 23 B 文件 → 桌面 `Downloads\LanPipe\LanPipe-<ts>\an-send.txt` 落地。
+- 桌面→Android：`adb forward tcp:15311 tcp:53311` + CLI 发 500,000 B → Android 落盘 `Android/data/com.lanpipe.desktop/files/Download/LanPipe/...`。
+- 模拟器无 `wlan0`（只有 `eth0 10.0.2.15`），多播无法跨 QEMU 验证；真机需复验发现。

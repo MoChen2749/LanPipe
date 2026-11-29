@@ -56,6 +56,30 @@
   }
 }
 
+/* 刷新/加载按钮：忙碌时图标匀速旋转（图标由 .btn-icon 包一层，避免整体布局位移） */
+@keyframes lp-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+.btn.busy .btn-icon > svg {
+  animation: lp-spin 900ms linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn.busy .btn-icon > svg {
+    animation-duration: 2000ms;
+  }
+}
+
 /* 页面入场：主标题先出现，其后区块依次跟上 */
 .content.view-enter .page-head {
   animation: lp-fade-in 400ms var(--ease-decelerate) both;
