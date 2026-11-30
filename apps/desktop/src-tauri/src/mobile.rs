@@ -230,6 +230,32 @@ pub async fn android_insets(_app: tauri::AppHandle) -> Result<AndroidInsets, Str
     Ok(AndroidInsets::default())
 }
 
+/// Android 本地网络访问权限状态：`granted` / `denied` / `not_required` / `unknown`。
+///
+/// Android 17（API 37）起，局域网收发需要 `ACCESS_LOCAL_NETWORK` 运行时权限；
+/// 未授权时系统内核对本进程的 UDP 发包返回 EPERM、入站包直接丢弃。
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub async fn android_local_network_status(app: tauri::AppHandle) -> Result<String, String> {
+    use tauri::Manager as _;
+    #[derive(serde::Deserialize)]
+    struct Resp {
+        status: String,
+    }
+    let handle = app.state::<NativeBridge>().inner().handle.clone();
+    let resp: Resp = handle
+        .run_mobile_plugin_async::<Resp>("localNetworkStatus", ())
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(resp.status)
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+pub async fn android_local_network_status(_app: tauri::AppHandle) -> Result<String, String> {
+    Ok("not_required".into())
+}
+
 /// SAF 多选文件：返回拷贝到 `cacheDir/imports/<ts>/` 后的绝对路径。
 #[cfg(target_os = "android")]
 #[tauri::command]

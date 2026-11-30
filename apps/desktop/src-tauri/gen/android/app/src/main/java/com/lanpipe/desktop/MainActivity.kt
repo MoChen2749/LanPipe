@@ -38,6 +38,19 @@ class MainActivity : TauriActivity() {
         private const val TAG = "lanpipe-native"
         private const val MULTICAST_LOCK_TAG = "lanpipe-multicast"
 
+        /**
+         * Android 17（API 37）起，访问局域网需要运行时权限 `ACCESS_LOCAL_NETWORK`；
+         * 未授权时内核对本 UID 的局域网收发包直接返回 EPERM。
+         *
+         * 取值：`granted` / `denied` / `not_required`（API < 36）/ `unknown`。
+         */
+        private const val PERM_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
+        private const val LOCAL_NETWORK_MIN_SDK = 36
+
+        @Volatile
+        var localNetworkPermission: String = "unknown"
+            private set
+
         /** 供 LanPipeNativePlugin#getInsets 读取，单位 dp。 */
         @Volatile
         var insetsTopDp: Int = 0
@@ -61,6 +74,8 @@ class MainActivity : TauriActivity() {
         // 时把局域网广播与直连 TCP 都路由进 VPN 隧道，导致「发现不到设备、直连也失败」。
         bindToWifiNetwork()
         watchWifiNetwork()
+        refreshLocalNetworkPermission()
+        requestLocalNetworkPermissionIfNeeded()
 
         onBackPressedDispatcher.addCallback(
             this,
@@ -105,6 +120,7 @@ class MainActivity : TauriActivity() {
 
     override fun onResume() {
         super.onResume()
+        refreshLocalNetworkPermission()
         acquireMulticastLock()
     }
 
@@ -147,6 +163,36 @@ class MainActivity : TauriActivity() {
             }
         } catch (e: Exception) {
             Log.w(TAG, "multicast lock release failed", e)
+        }
+    }
+
+    /**
+     * 刷新「本地网络访问」权限状态。
+     *
+     * Android 17 的 Local Network Protection 要求应用持有 `ACCESS_LOCAL_NETWORK`
+     * 才能收发局域网报文；`pm grant`/`appops set` 对该权限不生效，必须走运行时授权弹窗。
+     */
+    private fun refreshLocalNetworkPermission() {
+        if (Build.VERSION.SDK_INT < LOCAL_NETWORK_MIN_SDK) {
+            localNetworkPermission = "not_required"
+            return
+        }
+        val granted = ContextCompat.checkSelfPermission(this, PERM_LOCAL_NETWORK) ==
+            PackageManager.PERMISSION_GRANTED
+        localNetworkPermission = if (granted == true) "granted" else "denied"
+        Log.i(TAG, "ACCESS_LOCAL_NETWORK=$localNetworkPermission sdk=${Build.VERSION.SDK_INT}")
+    }
+
+    private fun requestLocalNetworkPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT < LOCAL_NETWORK_MIN_SDK) return
+        if (localNetworkPermission == "granted") return
+        try {
+            requestPermissions(arrayOf(PERM_LOCAL_NETWORK)) { granted ->
+                localNetworkPermission = if (granted == true) "granted" else "denied"
+                Log.i(TAG, "ACCESS_LOCAL_NETWORK request result=$localNetworkPermission")
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "ACCESS_LOCAL_NETWORK request failed", e)
         }
     }
 

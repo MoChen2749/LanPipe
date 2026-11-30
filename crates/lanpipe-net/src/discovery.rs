@@ -228,6 +228,8 @@ pub async fn start_discovery(
         let mut last_ip = android_ip;
         #[cfg(target_os = "android")]
         let mut last_targets: Vec<SocketAddr> = Vec::new();
+        // 发送失败日志限流：只在最初几次打印 errno 与目标，避免每 2 秒刷屏。
+        let mut send_err_logged: u32 = 0;
         loop {
             #[cfg(not(target_os = "android"))]
             {
@@ -243,8 +245,14 @@ pub async fn start_discovery(
                 } else {
                     for sender in &senders {
                         for target in &sender.targets {
-                            if sender.sock.send_to(&announce_payload, target).is_err() {
+                            if let Err(err) = sender.sock.send_to(&announce_payload, target) {
                                 announce_errors.fetch_add(1, Ordering::Relaxed);
+                                if send_err_logged < 3 {
+                                    send_err_logged += 1;
+                                    crate::log(&format!(
+                                        "discovery: 公告发送失败 {target}: {err}"
+                                    ));
+                                }
                             }
                         }
                     }
@@ -295,8 +303,12 @@ pub async fn start_discovery(
                 }
                 for target in &targets {
                     let bytes = payload_ann.lock().await.clone();
-                    if announce_sock.send_to(&bytes, *target).await.is_err() {
+                    if let Err(err) = announce_sock.send_to(&bytes, *target).await {
                         announce_errors.fetch_add(1, Ordering::Relaxed);
+                        if send_err_logged < 3 {
+                            send_err_logged += 1;
+                            crate::log(&format!("discovery: 公告发送失败 {target}: {err}"));
+                        }
                     }
                 }
             }
@@ -321,6 +333,7 @@ pub async fn start_discovery(
     let recv = tokio::spawn(async move {
         let mut buf = [0u8; 2048];
         let mut rx_count: u32 = 0;
+        let mut reply_err_logged: u32 = 0;
         // 单播回执节流：同一地址 2 秒内只回一次
         let mut last_reply: HashMap<SocketAddr, Instant> = HashMap::new();
         crate::log(&format!("discovery: recv loop started on udp {udp_port}"));
@@ -358,8 +371,12 @@ pub async fn start_discovery(
             if due {
                 last_reply.insert(from, now);
                 let reply_bytes = reply_payload.lock().await.clone();
-                if reply_sock.send_to(&reply_bytes, from).await.is_err() {
+                if let Err(err) = reply_sock.send_to(&reply_bytes, from).await {
                     reply_errors.fetch_add(1, Ordering::Relaxed);
+                    if reply_err_logged < 3 {
+                        reply_err_logged += 1;
+                        crate::log(&format!("discovery: 回执发送失败 {from}: {err}"));
+                    }
                 }
             }
             let SocketAddr::V4(v4) = from else { continue };

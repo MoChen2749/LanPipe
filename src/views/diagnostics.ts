@@ -57,6 +57,7 @@ export function mountDiagnostics(container: HTMLElement): () => void {
   const build = async () => {
     let data: Diagnostics | null = null;
     let disc: DiscoveryDiag | null = null;
+    let netPerm = "";
     let error = "";
     try {
       data = await api.diagnostics();
@@ -67,6 +68,13 @@ export function mountDiagnostics(container: HTMLElement): () => void {
       disc = await api.discoveryDiag();
     } catch {
       disc = null;
+    }
+    if (isAndroid) {
+      try {
+        netPerm = await api.androidLocalNetworkStatus();
+      } catch {
+        netPerm = "unknown";
+      }
     }
     if (disposed) return;
     container.replaceChildren();
@@ -143,6 +151,20 @@ export function mountDiagnostics(container: HTMLElement): () => void {
               row(t("diagnostics.discoveryAddrs"), disc.localAddrs.join(", ") || "-"),
               ...(isAndroid
                 ? [row(t("diagnostics.discoveryWifi"), disc.wifiIface ?? t("diagnostics.discoveryNoWifi"))]
+                : []),
+              ...(isAndroid
+                ? [
+                    row(
+                      t("diagnostics.localNetworkPermission"),
+                      netPerm === "granted"
+                        ? t("diagnostics.locNetGranted")
+                        : netPerm === "denied"
+                          ? t("diagnostics.locNetDenied")
+                          : netPerm === "not_required"
+                            ? t("diagnostics.locNetNotRequired")
+                            : "-",
+                    ),
+                  ]
                 : []),
             ]
           : [row(t("diagnostics.discoveryState"), t("diagnostics.off"))]),

@@ -70,6 +70,19 @@ class LanPipeNativePlugin(private val appActivity: Activity) : Plugin(appActivit
     }
 
     // ------------------------------------------------------------------
+    // 本地网络访问权限（Android 17 / API 37 的 Local Network Protection）
+    // ------------------------------------------------------------------
+
+    @Command
+    fun localNetworkStatus(invoke: Invoke) {
+        invoke.resolve(
+            JSObject().apply {
+                put("status", MainActivity.localNetworkPermission)
+            }
+        )
+    }
+
+    // ------------------------------------------------------------------
     // SAF：选择文件
     // ------------------------------------------------------------------
 

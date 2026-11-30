@@ -100,6 +100,8 @@ export const api = {
   androidPickFiles: () => invoke<string[]>("android_pick_files"),
   /** Android：SAF 选择目录，原生侧整棵目录树拷到应用缓存后返回本地绝对路径。 */
   androidPickFolder: () => invoke<string[]>("android_pick_folder"),
+  /** Android：本地网络访问权限状态（granted/denied/not_required/unknown）。 */
+  androidLocalNetworkStatus: () => invoke<string>("android_local_network_status"),
   backdropInfo: () => invoke<string>("backdrop_info"),
   backdropApply: (mode: string) => invoke<string>("backdrop_apply", { mode }),
   windowShadow: () => invoke<boolean>("window_shadow"),

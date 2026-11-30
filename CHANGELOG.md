@@ -9,6 +9,7 @@
 - Android 客户端：复用 Rust 传输核心与前端，Fluent 2 观感 + 底部 5 项导航；系统文件选择器（SAF）多选文件/目录后拷贝到缓存再发送；前台服务、通知权限、多播锁、edge-to-edge 与系统返回键适配。
 - 打包产物统一目录：`tools/package.ps1` 支持 `-Bundles msi,exe,linux,android,portable,all`，所有最终文件复制到仓库根目录 `artifacts/` 并按 `<应用>_<版本>_<平台>.<扩展名>` 固定命名；新增 `-Clean`；`release.yml` 同步使用 `artifacts/`。
 - 设备发现刷新按钮：点击后立即广播并进入「搜索中…」旋转态（2.6 s 超时），新增 `announce_now` 命令与 `refreshPeersNow()`。
+- Android 17 本地网络权限：Manifest 声明并运行时申请 `ACCESS_LOCAL_NETWORK`（Local Network Protection），诊断页新增「本地网络权限」行；公告/回执发送失败前 3 次打印 errno 便于排障。
 - Android 发现修正：多播出口与公告目标固定到 Wi-Fi 网卡，优先 `wlan*` 并跳过蜂窝/VPN 接口；公告同时发多播、子网广播与受限广播。
 - 网络层日志回调 `lanpipe_net::set_logger`，Android 日志写入 `cache/LanPipe/lanpipe.log`（含发现接口/公告目标/本机地址），便于真机排障。
 

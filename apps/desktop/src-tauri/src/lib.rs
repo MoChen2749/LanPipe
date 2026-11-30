@@ -329,6 +329,7 @@ pub fn run() {
             diagnostics,
             // 移动端原生桥接（桌面端为返回错误的占位实现），见 `mobile.rs`。
             mobile::android_insets,
+            mobile::android_local_network_status,
             mobile::android_pick_files,
             mobile::android_pick_folder,
             mobile::android_open_path,

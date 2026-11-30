@@ -858,3 +858,23 @@ Win10 用 Acrylic、Win11 用 Mica，观感差别很大，`src/styles/materials.
 - 收包增长、已解析不增长：端口被占或收到杂包。
 - 收包/已解析都增长但在线设备 0：看日志 `peer up`；只有本机 id 说明是自身回环。
 - 发送失败持续增长：出口接口仍错误（看 `android multicast iface` 是否为 `192.168.x.x`）。
+
+### 16.20 Android 17 本地网络权限（Local Network Protection，2026-12-01）
+
+**真机结论（OnePlus PJZ110 / Android 17 / SDK 37）**
+- 网络层本身正常：手机 	cpdump -i wlan0 能看到电脑的公告包与多播包，但应用收包计数为 0；向 127.0.0.1/本机 wlan0 地址注入包立即能收到。
+- 根因：Android 17 引入 Local Network Protection（LNP）。应用若未持有 ndroid.permission.ACCESS_LOCAL_NETWORK（dangerous 运行时权限），内核对本 UID 的局域网报文直接拒绝：UDP sendto 返回 EPERM、入站包被丢弃。
+- 表现：诊断页「发送失败」= 公告轮次 × 3（多播 + 子网广播 + 受限广播三条目标全部失败），「收包」= 0，但接口选择与公告目标日志都正确。
+- 注意：pm grant / ppops set 对该权限不生效，必须走运行时授权弹窗；API 35 及以下无此限制（模拟器表现为「无需」）。
+
+**实现**
+- gen/android/app/src/main/AndroidManifest.xml：声明 `<uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />`。
+- MainActivity.kt：PERM_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"；onCreate 与 onResume 调用 efreshLocalNetworkPermission()（API < 36 记 
+ot_required，否则按 checkSelfPermission 记 granted/denied 并写日志 ACCESS_LOCAL_NETWORK=...）；equestLocalNetworkPermissionIfNeeded() 在未授权时弹运行时授权。
+- 状态经 LanPipeNativePlugin 的 localNetworkStatus 命令暴露，Rust 侧命令 ndroid_local_network_status（桌面返回 
+ot_required），诊断页新增「本地网络权限」行：已授予 / 未授予（局域网收发会被系统拦截） / 无需。
+- crates/lanpipe-net/src/discovery.rs：公告与回执发送失败时，前 3 次打印 discovery: 公告发送失败 <target>: <err>（含 errno），便于直接看出权限/路由问题。
+
+**验证**
+- 模拟器（API 35）：诊断页「本地网络权限」显示「无需（系统版本低于 Android 17）」，发现/收发回归通过。
+- 真机待用户复测：授权弹窗允许后，公告发送失败应归零、「收包」应开始增长并出现在线设备。
