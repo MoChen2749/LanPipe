@@ -60,3 +60,4 @@ docs/tmp/
 
 # 打包产物（tools/package.ps1 输出）
 /artifacts/
+docs/mobile/_*.png

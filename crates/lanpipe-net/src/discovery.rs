@@ -124,9 +124,22 @@ pub async fn start_discovery(
     // 直接用 tokio 建 socket：本机 Android（模拟器与真机一致）上把 socket2 建好的 fd
     // 交给 `UdpSocket::from_std` 会在 IO driver 注册阶段卡死，先用 tokio 自己建再改选项。
     let bind_addr: SocketAddr = SocketAddr::from(([0, 0, 0, 0], udp_port));
-    let udp = UdpSocket::bind(bind_addr)
-        .await
-        .map_err(|e| format!("绑定 UDP {udp_port} 失败: {e}"))?;
+    // 重启（保存设置）时上一个 socket 可能还没被调度器真正释放，
+    // 直接 bind 会偶发 EADDRINUSE；这里短重试，避免保存设置后网络起不来。
+    let mut attempt = 0u32;
+    let udp = loop {
+        match UdpSocket::bind(bind_addr).await {
+            Ok(sock) => break sock,
+            Err(err) if attempt < 20 => {
+                attempt += 1;
+                crate::log(&format!(
+                    "discovery: 绑定 UDP {udp_port} 失败（{err}），100ms 后重试 {attempt}/20"
+                ));
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            }
+            Err(err) => return Err(format!("绑定 UDP {udp_port} 失败: {err}")),
+        }
+    };
     {
         let sref = socket2::SockRef::from(&udp);
         sref.set_reuse_address(true).ok();

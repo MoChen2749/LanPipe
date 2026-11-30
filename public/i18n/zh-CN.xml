@@ -592,6 +592,11 @@
 
 
   <string key="settings.dirPick">选择…</string>
+  <string key="settings.dirSheetTitle">接收保存目录</string>
+  <string key="settings.dirApp">应用专属目录（默认）</string>
+  <string key="settings.dirPublic">公共下载目录 Download/LanPipe</string>
+  <string key="toast.allFilesNeed">需要「所有文件访问」权限：请在系统设置中允许后返回再试</string>
+  <string key="toast.dirFail">无法获取接收目录</string>
 
 
 

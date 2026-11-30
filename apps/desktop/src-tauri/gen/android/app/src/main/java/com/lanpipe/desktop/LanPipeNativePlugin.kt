@@ -3,7 +3,10 @@ package com.lanpipe.desktop
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
 import android.provider.DocumentsContract
+import android.provider.Settings
 import android.provider.OpenableColumns
 import android.util.Log
 import android.webkit.MimeTypeMap
@@ -78,6 +81,54 @@ class LanPipeNativePlugin(private val appActivity: Activity) : Plugin(appActivit
         invoke.resolve(
             JSObject().apply {
                 put("status", MainActivity.localNetworkPermission)
+            }
+        )
+    }
+    // ------------------------------------------------------------------
+    // 接收目录选择：公共下载目录需要「所有文件访问」权限
+    // ------------------------------------------------------------------
+
+    @Command
+    fun allFilesAccess(invoke: Invoke) {
+        val granted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Environment.isExternalStorageManager()
+        } else {
+            true
+        }
+        invoke.resolve(
+            JSObject().apply {
+                put("granted", granted)
+            }
+        )
+    }
+
+    @Command
+    fun requestAllFilesAccess(invoke: Invoke) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    Uri.parse("package:" + appActivity.packageName)
+                )
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                appActivity.startActivity(intent)
+            }
+            invoke.resolve()
+        } catch (e: Exception) {
+            Log.w(TAG, "requestAllFilesAccess failed", e)
+            invoke.reject(e.message ?: "无法打开系统设置")
+        }
+    }
+
+    @Command
+    fun publicDownloadDir(invoke: Invoke) {
+        val dir = File(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+            "LanPipe"
+        )
+        invoke.resolve(
+            JSObject().apply {
+                put("path", dir.absolutePath)
             }
         )
     }

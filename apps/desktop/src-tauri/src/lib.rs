@@ -313,6 +313,7 @@ pub fn run() {
             settings::reset_device_id,
             settings::config_location,
             settings::check_download_dir,
+            settings::default_download_dir_path,
             settings::summarize_paths,
             net::list_peers,
             net::announce_now,
@@ -330,6 +331,9 @@ pub fn run() {
             // 移动端原生桥接（桌面端为返回错误的占位实现），见 `mobile.rs`。
             mobile::android_insets,
             mobile::android_local_network_status,
+            mobile::android_all_files_access,
+            mobile::android_request_all_files_access,
+            mobile::android_public_download_dir,
             mobile::android_pick_files,
             mobile::android_pick_folder,
             mobile::android_open_path,

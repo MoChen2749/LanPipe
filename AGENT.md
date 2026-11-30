@@ -862,19 +862,39 @@ Win10 用 Acrylic、Win11 用 Mica，观感差别很大，`src/styles/materials.
 ### 16.20 Android 17 本地网络权限（Local Network Protection，2026-12-01）
 
 **真机结论（OnePlus PJZ110 / Android 17 / SDK 37）**
-- 网络层本身正常：手机 	cpdump -i wlan0 能看到电脑的公告包与多播包，但应用收包计数为 0；向 127.0.0.1/本机 wlan0 地址注入包立即能收到。
-- 根因：Android 17 引入 Local Network Protection（LNP）。应用若未持有 ndroid.permission.ACCESS_LOCAL_NETWORK（dangerous 运行时权限），内核对本 UID 的局域网报文直接拒绝：UDP sendto 返回 EPERM、入站包被丢弃。
+- 网络层本身正常：手机 tcpdump -i wlan0 能看到电脑的公告包与多播包，但应用收包计数为 0；向 127.0.0.1/本机 wlan0 地址注入包立即能收到。
+- 根因：Android 17 引入 Local Network Protection（LNP）。应用若未持有 android.permission.ACCESS_LOCAL_NETWORK（dangerous 运行时权限），内核对本 UID 的局域网报文直接拒绝：UDP sendto 返回 EPERM、入站包被丢弃。
 - 表现：诊断页「发送失败」= 公告轮次 × 3（多播 + 子网广播 + 受限广播三条目标全部失败），「收包」= 0，但接口选择与公告目标日志都正确。
-- 注意：pm grant / ppops set 对该权限不生效，必须走运行时授权弹窗；API 35 及以下无此限制（模拟器表现为「无需」）。
+- 注意：pm grant / appops set 对该权限不生效，必须走运行时授权弹窗；API 35 及以下无此限制（模拟器表现为「无需」）。
 
 **实现**
 - gen/android/app/src/main/AndroidManifest.xml：声明 `<uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />`。
 - MainActivity.kt：PERM_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"；onCreate 与 onResume 调用 efreshLocalNetworkPermission()（API < 36 记 
 ot_required，否则按 checkSelfPermission 记 granted/denied 并写日志 ACCESS_LOCAL_NETWORK=...）；equestLocalNetworkPermissionIfNeeded() 在未授权时弹运行时授权。
-- 状态经 LanPipeNativePlugin 的 localNetworkStatus 命令暴露，Rust 侧命令 ndroid_local_network_status（桌面返回 
+- 状态经 LanPipeNativePlugin 的 localNetworkStatus 命令暴露，Rust 侧命令 android_local_network_status（桌面返回 
 ot_required），诊断页新增「本地网络权限」行：已授予 / 未授予（局域网收发会被系统拦截） / 无需。
 - crates/lanpipe-net/src/discovery.rs：公告与回执发送失败时，前 3 次打印 discovery: 公告发送失败 <target>: <err>（含 errno），便于直接看出权限/路由问题。
 
 **验证**
 - 模拟器（API 35）：诊断页「本地网络权限」显示「无需（系统版本低于 Android 17）」，发现/收发回归通过。
 - 真机待用户复测：授权弹窗允许后，公告发送失败应归零、「收包」应开始增长并出现在线设备。
+
+### 16.21 Android 接收目录选择（2026-12-01）
+
+**问题**：Android 上点「接收保存目录 → 选择…」没有任何反应。原因是 `chooseDownloadDir` 走的是 `@tauri-apps/plugin-dialog` 的 `open({ directory: true })`，该插件在移动端不支持目录选择，Promise 直接返回空。
+
+**方案**：Android 无法像桌面一样选任意路径（SAF 的 `content://` 与 Rust 的 `std::fs` 不互通，且整目录拷贝对大文件不可接受），改为两个可写位置：
+- 应用专属目录（默认，无需授权）：`/storage/emulated/0/Android/data/com.lanpipe.desktop/files/Download/LanPipe`；
+- 公共下载目录（系统文件管理器可见）：`/storage/emulated/0/Download/LanPipe`，需要「所有文件访问」权限（`MANAGE_EXTERNAL_STORAGE`，由用户在系统设置页手动开启）。
+
+**实现**
+- AndroidManifest 增加 `<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />`（根元素补 `xmlns:tools`）。
+- LanPipeNativePlugin 新增 `allFilesAccess`（`Environment.isExternalStorageManager()`）、`requestAllFilesAccess`（打开 `Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION`）、`publicDownloadDir`（`Environment.getExternalStoragePublicDirectory(DIRECTORY_DOWNLOADS)/LanPipe`）。
+- Rust：`mobile::android_all_files_access` / `android_request_all_files_access` / `android_public_download_dir`；`settings::default_download_dir_path`。
+- 前端：Android 分支用底部 ActionSheet 呈现两个选项；选公共目录时先查权限，未授权则跳系统授权页并 toast 提示，已授权则 `check_download_dir` 校验可写后写入设置。
+- 顺带修复：`src/api/tauri.ts` 的 `checkDownloadDir` 传参键由 `dir` 改为 `path`（与 Rust 命令参数名一致，之前桌面端选目录同样会报 `missing required key path`）。
+
+**验证（模拟器 API 35）**
+- 设置页点「选择…」弹出底部面板两项；选择「公共下载目录」→ toast「目录可用」，输入框变为 `/storage/emulated/0/Download/LanPipe`（截图 `docs/mobile/android-dir-picker.png`）。
+- 保存设置后命令行发送 204,800 B → 落盘 `/storage/emulated/0/Download/LanPipe/LanPipe-1796058799/android-dir-test.bin`（截图 `docs/mobile/android-receive-public.png`）。
+- 另外发现并修复：保存设置会重启网络服务，重启时旧 UDP socket 可能尚未释放导致 `bind` 偶发 `EADDRINUSE`；`start_discovery` 现在对 `UdpSocket::bind` 做 20 次 × 100ms 重试并记录日志。

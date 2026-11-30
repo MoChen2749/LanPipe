@@ -14,6 +14,7 @@ import {
 import { t } from "./i18n";
 import { isAndroid } from "./platform";
 import { baseName } from "./ui/format";
+import { actionSheet } from "./ui/sheet";
 
 let toastHandler: (text: string) => void = () => undefined;
 
@@ -248,6 +249,7 @@ export async function resetDeviceId(): Promise<void> {
 }
 
 export async function chooseDownloadDir(current: string): Promise<string | null> {
+  if (isAndroid) return chooseAndroidDownloadDir(current);
   const picked = await open({ multiple: false, directory: true, defaultPath: current });
   if (!picked) return null;
   const dir = Array.isArray(picked) ? picked[0] : picked;
@@ -255,6 +257,56 @@ export async function chooseDownloadDir(current: string): Promise<string | null>
     await api.checkDownloadDir(dir);
     toast(t("toast.dirOk"));
     return dir;
+  } catch (err) {
+    toast(String(err));
+    return null;
+  }
+}
+
+/**
+ * Android 的接收目录选择。
+ *
+ * Android 无法像桌面那样打开任意文件系统目录（content:// 与 std::fs 不互通），
+ * 这里给出两个可写位置：
+ * - 应用专属目录（默认，无需授权）；
+ * - 公共下载目录 `Download/LanPipe`（系统文件管理器可见，需要「所有文件访问」权限）。
+ */
+async function chooseAndroidDownloadDir(current: string): Promise<string | null> {
+  const appDir = await api.defaultDownloadDir().catch(() => "");
+  const publicDir = await api.androidPublicDownloadDir().catch(() => "");
+  return new Promise((resolve) => {
+    actionSheet(t("settings.dirSheetTitle"), [
+      {
+        label: t("settings.dirApp"),
+        selected: current === appDir,
+        onSelect: () => resolve(appDir || current),
+      },
+      {
+        label: t("settings.dirPublic"),
+        selected: current === publicDir,
+        onSelect: () => {
+          void choosePublicDownloadDir(publicDir).then(resolve);
+        },
+      },
+    ]);
+  });
+}
+
+async function choosePublicDownloadDir(publicDir: string): Promise<string | null> {
+  if (!publicDir) {
+    toast(t("toast.dirFail"));
+    return null;
+  }
+  try {
+    const granted = await api.androidAllFilesAccess();
+    if (!granted) {
+      await api.androidRequestAllFilesAccess();
+      toast(t("toast.allFilesNeed"));
+      return null;
+    }
+    await api.checkDownloadDir(publicDir);
+    toast(t("toast.dirOk"));
+    return publicDir;
   } catch (err) {
     toast(String(err));
     return null;

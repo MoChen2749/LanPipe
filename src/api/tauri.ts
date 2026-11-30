@@ -73,7 +73,7 @@ export const api = {
   saveSettings: (config: AppConfig) => invoke<void>("save_settings", { config }),
   resetDeviceId: () => invoke<string>("reset_device_id"),
   configLocation: () => invoke<string | null>("config_location"),
-  checkDownloadDir: (dir: string) => invoke<string>("check_download_dir", { dir }),
+  checkDownloadDir: (dir: string) => invoke<string>("check_download_dir", { path: dir }),
   summarizePaths: (paths: string[]) => invoke<PathSummary>("summarize_paths", { paths }),
   listPeers: () => invoke<PeerView[]>("list_peers"),
   announceNow: () => invoke<void>("announce_now"),
@@ -100,6 +100,14 @@ export const api = {
   androidPickFiles: () => invoke<string[]>("android_pick_files"),
   /** Android：SAF 选择目录，原生侧整棵目录树拷到应用缓存后返回本地绝对路径。 */
   androidPickFolder: () => invoke<string[]>("android_pick_folder"),
+  /** 默认接收目录（Android 为应用专属目录）。 */
+  defaultDownloadDir: () => invoke<string>("default_download_dir_path"),
+  /** Android：是否持有「所有文件访问」权限（公共下载目录需要）。 */
+  androidAllFilesAccess: () => invoke<boolean>("android_all_files_access"),
+  /** Android：打开系统「所有文件访问」授权页。 */
+  androidRequestAllFilesAccess: () => invoke<void>("android_request_all_files_access"),
+  /** Android：公共下载目录（/storage/emulated/0/Download/LanPipe）。 */
+  androidPublicDownloadDir: () => invoke<string>("android_public_download_dir"),
   /** Android：本地网络访问权限状态（granted/denied/not_required/unknown）。 */
   androidLocalNetworkStatus: () => invoke<string>("android_local_network_status"),
   backdropInfo: () => invoke<string>("backdrop_info"),

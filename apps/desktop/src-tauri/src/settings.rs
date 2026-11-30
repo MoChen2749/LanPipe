@@ -1,4 +1,4 @@
-﻿//! 设置与身份：config.json 的读写、校验与设备 ID 管理。
+//! 设置与身份：config.json 的读写、校验与设备 ID 管理。
 //!
 //! 约定：UI 只通过命令读写设置，不直接碰配置文件；写入使用临时文件 + rename 保证原子性。
 
@@ -350,6 +350,12 @@ pub fn config_location(state: State<'_, SettingsState>) -> Option<String> {
 pub fn check_download_dir(path: String) -> Result<String, String> {
     ensure_writable_dir(&path)?;
     Ok(path)
+}
+
+/// 默认接收目录（系统下载目录/LanPipe；Android 为应用专属目录）。
+#[tauri::command]
+pub fn default_download_dir_path(app: AppHandle) -> Result<String, String> {
+    default_download_dir(&app)
 }
 
 #[tauri::command]

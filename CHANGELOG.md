@@ -21,6 +21,7 @@
 - Android 发现日志在 release 包不可读：日志改写到应用外部私有目录 `Android/data/<包名>/files/lanpipe.log`，`run-as` 不可用时也能取。
 - 无法判断「搜不到」原因：诊断页新增「局域网发现」卡片（收包/已解析计数、公告轮次、在线设备、本机地址、Wi-Fi 网卡），并把发现数据纳入复制诊断信息。
 - 真机开着 VPN/代理时局域网不可用：Android 启动时把进程网络绑定到 Wi-Fi（排除 VPN 传输）；发现服务对收到的公告单播回执，并在诊断页新增「发送失败」计数。
+- Android 接收目录：设置页「选择…」改为底部面板（应用专属目录 / 公共下载目录 Download/LanPipe），后者需「所有文件访问」权限并会跳系统授权页；修复 check_download_dir 参数名不匹配导致的 missing required key path，以及保存设置重启网络时偶发的 UDP 绑定失败（短重试）。
 - 真机发现仍失败（诊断显示「Wi-Fi 网卡」为 VPN 地址）：发现服务的接口选择与公告目标改为每轮动态刷新；`android_preferred_ipv4()` 排除 `vgate/vpn/wg/tap` 等虚拟网卡与 `/31`、`/32` 点对点地址；Android 注册 Wi-Fi `NetworkCallback`，Wi-Fi 上线或切换时重新绑定进程网络。
 
 ## [0.1.2] - 2026-11-27

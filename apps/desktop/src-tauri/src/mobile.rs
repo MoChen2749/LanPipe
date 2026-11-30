@@ -255,6 +255,70 @@ pub async fn android_local_network_status(app: tauri::AppHandle) -> Result<Strin
 pub async fn android_local_network_status(_app: tauri::AppHandle) -> Result<String, String> {
     Ok("not_required".into())
 }
+/// 是否持有「所有文件访问」权限（Android 11+ 公共下载目录需要）。
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub async fn android_all_files_access(app: tauri::AppHandle) -> Result<bool, String> {
+    use tauri::Manager as _;
+    #[derive(serde::Deserialize)]
+    struct Resp {
+        granted: bool,
+    }
+    let handle = app.state::<NativeBridge>().inner().handle.clone();
+    let resp: Resp = handle
+        .run_mobile_plugin_async::<Resp>("allFilesAccess", ())
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(resp.granted)
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+pub async fn android_all_files_access(_app: tauri::AppHandle) -> Result<bool, String> {
+    Ok(true)
+}
+
+/// 打开系统「所有文件访问」授权页。
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub async fn android_request_all_files_access(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri::Manager as _;
+    let handle = app.state::<NativeBridge>().inner().handle.clone();
+    handle
+        .run_mobile_plugin_async::<serde_json::Value>("requestAllFilesAccess", ())
+        .await
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+pub async fn android_request_all_files_access(_app: tauri::AppHandle) -> Result<(), String> {
+    Ok(())
+}
+
+/// 公共下载目录（/storage/emulated/0/Download/LanPipe）。
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub async fn android_public_download_dir(app: tauri::AppHandle) -> Result<String, String> {
+    use tauri::Manager as _;
+    #[derive(serde::Deserialize)]
+    struct Resp {
+        path: String,
+    }
+    let handle = app.state::<NativeBridge>().inner().handle.clone();
+    let resp: Resp = handle
+        .run_mobile_plugin_async::<Resp>("publicDownloadDir", ())
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(resp.path)
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+pub async fn android_public_download_dir(_app: tauri::AppHandle) -> Result<String, String> {
+    Err("android_public_download_dir: 仅在 Android 可用".into())
+}
 
 /// SAF 多选文件：返回拷贝到 `cacheDir/imports/<ts>/` 后的绝对路径。
 #[cfg(target_os = "android")]
