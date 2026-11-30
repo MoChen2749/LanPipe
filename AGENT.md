@@ -835,3 +835,26 @@ Win10 用 Acrylic、Win11 用 Mica，观感差别很大，`src/styles/materials.
 - 桌面端重建 `target\release\lanpipe.exe` 10,535,424 B；`discovery_diag` 返回包含 `txErrors`，本机 6 个地址、公告轮次与收包计数正常。
 - 模拟器（无 Wi-Fi 网卡）日志 `bindProcessToNetwork: 当前没有 Wi-Fi 网络`，其余流程不受影响；模拟器同时收到桌面公告并出现设备卡 `WIN-2H1782KNJDF · #010 · 192.168.100.10 · 在线`（`docs/mobile/android-peer-live.png`），说明回执/发现链路在两端都生效。
 - 真机需用户复测：建议先关闭 VPN/代理再试；仍失败时看诊断页「收包」是否增长、以及「发送失败」是否不为 0。
+### 16.19 Android 发现加固：动态接口刷新与 Wi-Fi 网络回调（2026-11-30）
+
+**第二轮真机数据**
+- 构建时间 `2026/11/29 16:34:43`（含单播回执与一次性 Wi-Fi 绑定）：短 ID `#110`；网络卡 `vgate0 172.30.205.30/32`、`wlan0 192.168.1.110/24`；局域网发现卡：收包/已解析 `108/108`、公告轮次 54、**发送失败 54**、在线设备 0、本机地址 `172.30.205.30, 10.28.97.42`、Wi-Fi 网卡 `172.30.205.30`。
+- 判读：收包数≈公告轮次×2（自己的广播回环）；发送失败数≈公告轮次（每轮有一条目标失败）；本机地址与「Wi-Fi 网卡」都是 VPN 隧道地址，`wlan0` 的 `192.168.1.110` 不在列表里。
+
+**根因**
+- `crates/lanpipe-net/src/discovery.rs` 的接口选择只在 `start_discovery()` 里执行一次：`android_preferred_ipv4()`、`local_ipv4_ifaces()`、`android_announce_targets()` 都是启动瞬间的快照。App 启动时 Wi-Fi 往往还没连上（或先走了 VPN/蜂窝），之后 Wi-Fi 上线也不会刷新，于是公告一直从 VPN 地址发出、子网广播按错误掩码计算。
+- `android_preferred_ipv4()` 的虚拟网卡排除列表只有 `rmnet/ccmni/pdp/tun/ipsec`，`vgate0`（VPN 隧道）不在其中，fallback 会把它当成局域网地址；`/32` 点对点地址也没有被排除。
+- `MainActivity.kt` 的 `bindToWifiNetwork()` 只在 `onCreate` 调一次，Wi-Fi 尚未就绪时无法重试。
+
+**修复**
+- `android_preferred_ipv4()`：按名字排除 `tun/tap/vpn/vgate/wg/ipsec/clat/dummy/p2p/rmnet/ccmni/pdp/ppp/sit/gre`，跳过 `/31`、`/32` 点对点地址，优先 `wlan*`/`eth*`/`wifi*`。
+- 公告循环每轮重新计算首选接口与公告目标：接口变化时重设 `IP_MULTICAST_IF`、重新加入多播组、重建公告 payload（供单播回执复用）、刷新诊断快照，并打印 `discovery: android multicast iface` / `discovery: android announce targets`。
+- `DiscoveryHandle` 的本机地址与 Wi-Fi 网卡改为共享状态（`Arc<Mutex<(Vec<String>, Option<String>)>>`），诊断页看到的是刷新后的实时值。
+- `MainActivity.kt`：新增 `watchWifiNetwork()`，用 `NetworkRequest(TRANSPORT_WIFI)` + `registerNetworkCallback` 监听 Wi-Fi；`onAvailable` 时重新 `bindProcessToNetwork(network)`，`onLost` 记录日志。启动时的 `bindToWifiNetwork()` 保留作为快速路径。
+- 新增真机排障提示词 `docs/mobile/ANDROID-DEBUG-PROMPT.md`：交给具备 adb 权限的测试环境 AI 收集诊断页字段、应用日志、`ip addr`、连接性 dumpsys 与主动探测结果。
+
+**判读表（供后续真机复测）**
+- 收包 0：网络层不通（AP 客户端隔离、不同子网、手机/路由防火墙）。
+- 收包增长、已解析不增长：端口被占或收到杂包。
+- 收包/已解析都增长但在线设备 0：看日志 `peer up`；只有本机 id 说明是自身回环。
+- 发送失败持续增长：出口接口仍错误（看 `android multicast iface` 是否为 `192.168.x.x`）。

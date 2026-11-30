@@ -69,8 +69,8 @@ pub struct DiscoveryHandle {
     announce_rounds: Arc<AtomicU64>,
     tx_errors: Arc<AtomicU64>,
     peers: Arc<Mutex<HashMap<String, (PeerInfo, Instant)>>>,
-    local_addrs: Vec<String>,
-    wifi_iface: Option<String>,
+    /// 本机地址与当前首选接口（Android 上会随 Wi-Fi 上线/切换刷新）。
+    net_info: Arc<Mutex<(Vec<String>, Option<String>)>>,
 }
 
 impl Drop for DiscoveryHandle {
@@ -90,6 +90,11 @@ impl DiscoveryHandle {
     /// 读取诊断计数（诊断页展示；不阻塞，取不到锁时在线数按 0 处理）。
     pub fn diag(&self) -> DiscoveryDiag {
         let peer_count = self.peers.try_lock().map(|m| m.len()).unwrap_or(0);
+        let (local_addrs, wifi_iface) = self
+            .net_info
+            .try_lock()
+            .map(|g| g.clone())
+            .unwrap_or_default();
         DiscoveryDiag {
             udp_port: self.udp_port,
             rx_packets: self.rx_packets.load(Ordering::Relaxed),
@@ -97,8 +102,8 @@ impl DiscoveryHandle {
             announce_rounds: self.announce_rounds.load(Ordering::Relaxed),
             tx_errors: self.tx_errors.load(Ordering::Relaxed),
             peer_count,
-            local_addrs: self.local_addrs.clone(),
-            wifi_iface: self.wifi_iface.clone(),
+            local_addrs,
+            wifi_iface,
         }
     }
 
@@ -185,6 +190,9 @@ pub async fn start_discovery(
     let wifi_iface: Option<String> = android_ip.map(|ip| ip.to_string());
     #[cfg(not(target_os = "android"))]
     let wifi_iface: Option<String> = None;
+    // Android 上网络可能晚于进程就绪（先开 App 后连 Wi-Fi、VPN 切换）：公告循环按需刷新。
+    let net_info: Arc<Mutex<(Vec<String>, Option<String>)>> =
+        Arc::new(Mutex::new((local_addrs.clone(), wifi_iface.clone())));
     let (tx, rx) = mpsc::unbounded_channel();
     let (kick_tx, mut kick_rx) = mpsc::channel::<()>(4);
 
@@ -200,16 +208,26 @@ pub async fn start_discovery(
         })
         .unwrap_or_default(),
     );
+    let payload_slot: Arc<Mutex<Arc<Vec<u8>>>> = Arc::new(Mutex::new(Arc::clone(&payload)));
+    #[cfg(not(target_os = "android"))]
     let announce_payload = Arc::clone(&payload);
+    #[cfg(target_os = "android")]
+    let payload_ann = Arc::clone(&payload_slot);
+    #[cfg(target_os = "android")]
+    let net_info_ann = Arc::clone(&net_info);
+    #[cfg(target_os = "android")]
+    let ann_id = device_id.clone();
+    #[cfg(target_os = "android")]
+    let ann_name = device_name.clone();
     let announce_rounds_tx = Arc::clone(&announce_rounds);
     let announce_errors = Arc::clone(&tx_errors);
     let announce = tokio::spawn(async move {
         #[cfg(not(target_os = "android"))]
         let senders = build_iface_senders(udp_port);
         #[cfg(target_os = "android")]
-        let targets = android_announce_targets(udp_port);
+        let mut last_ip = android_ip;
         #[cfg(target_os = "android")]
-        crate::log(&format!("discovery: android announce targets {targets:?}"));
+        let mut last_targets: Vec<SocketAddr> = Vec::new();
         loop {
             #[cfg(not(target_os = "android"))]
             {
@@ -232,12 +250,54 @@ pub async fn start_discovery(
                     }
                 }
             }
-            // Android 一律走 tokio socket：出口网卡已通过 IP_MULTICAST_IF 固定到 Wi-Fi，
-            // 广播地址按 Wi-Fi 子网计算，避免默认路由落在蜂窝网上。
+            // Android 一律走 tokio socket：出口网卡通过 IP_MULTICAST_IF 固定到 Wi-Fi，
+            // 广播地址按 Wi-Fi 子网计算，避免默认路由落在蜂窝网/VPN 上。
+            //
+            // 网络状态可能变化（先开 App 后连 Wi-Fi、VPN 开关、切换 Wi-Fi）：每轮重新取
+            // 首选接口与目标地址，变化时刷新多播出口、公告 payload（供单播回执复用）
+            // 和诊断快照，否则会一直用启动瞬间的错误地址（如 VPN 的 172.x）。
             #[cfg(target_os = "android")]
-            for target in &targets {
-                if announce_sock.send_to(&announce_payload, *target).await.is_err() {
-                    announce_errors.fetch_add(1, Ordering::Relaxed);
+            {
+                let ip = android_preferred_ipv4();
+                if ip != last_ip {
+                    last_ip = ip;
+                    match ip {
+                        Some(ip) => {
+                            socket2::SockRef::from(&*announce_sock)
+                                .set_multicast_if_v4(&ip)
+                                .ok();
+                            let _ = announce_sock.join_multicast_v4(group, ip);
+                            crate::log(&format!("discovery: android multicast iface {ip}"));
+                        }
+                        None => {
+                            crate::log("discovery: android 未找到 Wi-Fi 网卡（可能未连 Wi-Fi）")
+                        }
+                    }
+                    let addrs: Vec<String> = local_ipv4_ifaces()
+                        .into_iter()
+                        .map(|a| a.to_string())
+                        .collect();
+                    let bytes = serde_json::to_vec(&Announce {
+                        v: 1,
+                        addrs: addrs.clone(),
+                        id: ann_id.clone(),
+                        name: ann_name.clone(),
+                        port: control_port,
+                    })
+                    .unwrap_or_default();
+                    *payload_ann.lock().await = Arc::new(bytes);
+                    *net_info_ann.lock().await = (addrs, ip.map(|a| a.to_string()));
+                }
+                let targets = android_announce_targets(udp_port);
+                if targets != last_targets {
+                    last_targets = targets.clone();
+                    crate::log(&format!("discovery: android announce targets {targets:?}"));
+                }
+                for target in &targets {
+                    let bytes = payload_ann.lock().await.clone();
+                    if announce_sock.send_to(&bytes, *target).await.is_err() {
+                        announce_errors.fetch_add(1, Ordering::Relaxed);
+                    }
                 }
             }
             announce_rounds_tx.fetch_add(1, Ordering::Relaxed);
@@ -256,7 +316,7 @@ pub async fn start_discovery(
     let rx_packets_rx = Arc::clone(&rx_packets);
     let rx_parsed_rx = Arc::clone(&rx_parsed);
     let reply_sock = Arc::clone(&udp);
-    let reply_payload = Arc::clone(&payload);
+    let reply_payload = Arc::clone(&payload_slot);
     let reply_errors = Arc::clone(&tx_errors);
     let recv = tokio::spawn(async move {
         let mut buf = [0u8; 2048];
@@ -297,7 +357,8 @@ pub async fn start_discovery(
                 .unwrap_or(true);
             if due {
                 last_reply.insert(from, now);
-                if reply_sock.send_to(&reply_payload, from).await.is_err() {
+                let reply_bytes = reply_payload.lock().await.clone();
+                if reply_sock.send_to(&reply_bytes, from).await.is_err() {
                     reply_errors.fetch_add(1, Ordering::Relaxed);
                 }
             }
@@ -352,8 +413,7 @@ pub async fn start_discovery(
             announce_rounds,
             tx_errors,
             peers,
-            local_addrs,
-            wifi_iface,
+            net_info,
         },
         rx,
     ))
@@ -478,33 +538,46 @@ fn same_24(a: Ipv4Addr, b: Ipv4Addr) -> bool {
     a[0] == b[0] && a[1] == b[1] && a[2] == b[2]
 }
 
-/// Android：优先取 Wi-Fi 网卡地址（wlan*），避开蜂窝与 VPN 虚拟网卡。
+/// Android：优先取 Wi-Fi/以太网地址，跳过蜂窝、VPN 与点对点虚拟网卡。
+///
+/// 手机常同时存在 `wlan0`、蜂窝 `rmnet*`、VPN `tun*`/`vgate*`。VPN 打开时默认路由会落在
+/// 隧道里，若把隧道地址当成局域网地址，公告会从隧道发出（同网段收不到），诊断里也会
+/// 显示错误的「Wi-Fi 网卡」。这里按名字排除虚拟网卡，并跳过 /31、/32 这类点对点地址。
 #[cfg(target_os = "android")]
 fn android_preferred_ipv4() -> Option<Ipv4Addr> {
-    let mut fallback = None;
-    if let Ok(ifaces) = if_addrs::get_if_addrs() {
-        for iface in ifaces {
-            if iface.is_loopback() {
-                continue;
-            }
-            let std::net::IpAddr::V4(ip) = iface.ip() else {
-                continue;
-            };
-            let name = iface.name.to_ascii_lowercase();
-            if name.starts_with("wlan") {
-                return Some(ip);
-            }
-            let cellular = name.starts_with("rmnet")
-                || name.starts_with("ccmni")
-                || name.starts_with("pdp")
-                || name.starts_with("tun")
-                || name.starts_with("ipsec");
-            if fallback.is_none() && !cellular {
-                fallback = Some(ip);
-            }
+    const VIRTUAL_PREFIXES: &[&str] = &[
+        "tun", "tap", "vpn", "vgate", "wg", "ipsec", "clat", "dummy", "p2p", "rmnet", "ccmni",
+        "pdp", "ppp", "sit", "gre",
+    ];
+    let Ok(ifaces) = if_addrs::get_if_addrs() else {
+        return primary_local_ip();
+    };
+    let mut lan: Option<Ipv4Addr> = None;
+    let mut fallback: Option<Ipv4Addr> = None;
+    for iface in ifaces {
+        if iface.is_loopback() {
+            continue;
+        }
+        let if_addrs::IfAddr::V4(v4) = &iface.addr else {
+            continue;
+        };
+        let name = iface.name.to_ascii_lowercase();
+        if VIRTUAL_PREFIXES.iter().any(|p| name.starts_with(p)) {
+            continue;
+        }
+        let prefix: u32 = v4.netmask.octets().iter().map(|b| b.count_ones()).sum();
+        if prefix >= 31 {
+            continue;
+        }
+        if name.starts_with("wlan") || name.starts_with("eth") || name.starts_with("wifi") {
+            lan = Some(v4.ip);
+            break;
+        }
+        if fallback.is_none() {
+            fallback = Some(v4.ip);
         }
     }
-    fallback.or_else(primary_local_ip)
+    lan.or(fallback).or_else(primary_local_ip)
 }
 
 /// Android：公告目标 = 多播组 + Wi-Fi 子网定向广播 + 受限广播。

@@ -5,7 +5,9 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.net.wifi.WifiManager
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
@@ -58,6 +60,7 @@ class MainActivity : TauriActivity() {
         // 局域网点对点：把本进程的默认网络固定到 Wi-Fi，避免手机开着 VPN/代理（tun 接口）
         // 时把局域网广播与直连 TCP 都路由进 VPN 隧道，导致「发现不到设备、直连也失败」。
         bindToWifiNetwork()
+        watchWifiNetwork()
 
         onBackPressedDispatcher.addCallback(
             this,
@@ -179,9 +182,56 @@ class MainActivity : TauriActivity() {
                 Log.w(TAG, "bindProcessToNetwork: 当前没有 Wi-Fi 网络")
                 return
             }
-            val bound = cm.bindProcessToNetwork(wifi)
-            Log.i(TAG, "bindProcessToNetwork(wifi=$wifi) = $bound")
+            bindProcessToNetwork(wifi)
         } catch (e: Exception) {
             Log.w(TAG, "bindProcessToNetwork failed", e)
         }
-    }}
+    }
+
+    /**
+     * 监听 Wi-Fi 网络上下线。
+     *
+     * App 启动时 Wi-Fi 可能还没连上（或启动后才切换网络），只绑一次会一直用错网络：
+     * 进程继续走 VPN/蜂窝，局域网发现与直连都会失败。这里在 Wi-Fi 可用时重新绑定。
+     */
+    private fun watchWifiNetwork() {
+        try {
+            val cm = applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return
+            val request = NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .build()
+            cm.registerNetworkCallback(request, object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    bindProcessToNetwork(network)
+                }
+
+                override fun onLost(network: Network) {
+                    Log.w(TAG, "wifi lost: $network")
+                }
+            })
+            Log.i(TAG, "wifi network callback registered")
+        } catch (e: Exception) {
+            Log.w(TAG, "registerNetworkCallback failed", e)
+        }
+    }
+
+    private fun bindProcessToNetwork(network: Network) {
+        try {
+            val cm = applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return
+            val caps = cm.getNetworkCapabilities(network)
+            if (caps == null ||
+                !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+            ) {
+                Log.w(TAG, "bindProcessToNetwork: 目标网络不是 Wi-Fi")
+                return
+            }
+            val bound = cm.bindProcessToNetwork(network)
+            Log.i(TAG, "bindProcessToNetwork(wifi=$network) = $bound")
+        } catch (e: Exception) {
+            Log.w(TAG, "bindProcessToNetwork failed", e)
+        }
+    }
+}
