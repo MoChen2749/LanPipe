@@ -929,6 +929,7 @@ ot_required），诊断页新增「本地网络权限」行：已授予 / 未授
 **验证**
 - `npm run build`（`tsc --noEmit` + vite，输出 `dist/assets/index-BvagpqOv.js` 70.89 kB）通过；`cargo check -p lanpipe` 通过；`check-i18n` missing none。
 - Android release APK 重建 + zipalign + apksigner → `artifacts\LanPipe_0.1.2_arm64-android.apk` **8,322,281 B**（SHA256 `7D4999A368E91D4CEB7963467AB5EA528043A5EE36F2E51BECC12424FC9CBD74`）。
+- 桌面端 release 重建 `target\release\lanpipe.exe` 10,598,400 B，部署后 CDP 检查正常（`版本 0.1.2`、`acrylic`、`platform=desktop`、`Element.prototype.replaceChildren` 为 function），截图 `docs/screenshots/check-desktop.png` 与改前一致——Chrome 83 构建目标不影响现代 WebView2。
 - 旧内核（WebView 83）与真机分享入口尚未实测——测试环境当前无可用设备，交由用户按提示词文档复测。
 
 **已知边界**
