@@ -931,6 +931,7 @@ ot_required），诊断页新增「本地网络权限」行：已授予 / 未授
 - Android release APK 重建 + zipalign + apksigner → `artifacts\LanPipe_0.1.2_arm64-android.apk` **8,322,281 B**（SHA256 `7D4999A368E91D4CEB7963467AB5EA528043A5EE36F2E51BECC12424FC9CBD74`）。
 - 桌面端 release 重建 `target\release\lanpipe.exe` 10,598,400 B，部署后 CDP 检查正常（`版本 0.1.2`、`acrylic`、`platform=desktop`、`Element.prototype.replaceChildren` 为 function），截图 `docs/screenshots/check-desktop.png` 与改前一致——Chrome 83 构建目标不影响现代 WebView2。
 - 旧内核（WebView 83）与真机分享入口尚未实测——测试环境当前无可用设备，交由用户按提示词文档复测。
+- 产物（`artifacts/`，与本次源码一致）：`LanPipe_0.1.2_arm64-android.apk` 8,322,281 B（SHA256 `7D4999A3…`）、`LanPipe_0.1.2_x64_zh-CN.msi` 4,452,352 B（SHA256 `9276AB3D…`，已重签 `.msi.sig`）、`LanPipe_0.1.2_x64-windows.exe` 10,598,400 B（SHA256 `B793384B…`）。
 
 **已知边界**
 - 旧内核下 `color-mix()` 不生效、`gap` 不生效，次要文字颜色偏浅、卡片间距仅靠 margin 兜底；不追求像素一致，保证可读可点。
