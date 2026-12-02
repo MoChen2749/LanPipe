@@ -898,3 +898,39 @@ ot_required），诊断页新增「本地网络权限」行：已授予 / 未授
 - 设置页点「选择…」弹出底部面板两项；选择「公共下载目录」→ toast「目录可用」，输入框变为 `/storage/emulated/0/Download/LanPipe`（截图 `docs/mobile/android-dir-picker.png`）。
 - 保存设置后命令行发送 204,800 B → 落盘 `/storage/emulated/0/Download/LanPipe/LanPipe-1796058799/android-dir-test.bin`（截图 `docs/mobile/android-receive-public.png`）。
 - 另外发现并修复：保存设置会重启网络服务，重启时旧 UDP socket 可能尚未释放导致 `bind` 偶发 `EADDRINUSE`；`start_discovery` 现在对 `UdpSocket::bind` 做 20 次 × 100ms 重试并记录日志。
+
+### 16.22 旧版 WebView 兼容与系统分享接入（2026-12-03）
+
+**现象**
+- Android 10 / MIUI 12.0.6（System WebView 83.0.4103.101）打开应用整页白，前端没起来。
+- 文件管理器长按文件 → 分享，列表里没有 LanPipe，用户无法把文件直接送进待发送区。
+
+**白屏根因**
+- `vite.config.ts` 的 `build.target` 是 `chrome105`，产物语法对 WebView 83 偏新。
+- 代码使用 `Element.replaceChildren`（Chrome 86+，7 处）与 `String.prototype.replaceAll`（Chrome 85+，`src/i18n/index.ts`），WebView 83 上首屏渲染直接抛 `TypeError`。
+- CSS 里的 `color-mix()`（Chrome 111）与 flex `gap`（Chrome 84）不报错，只影响观感。
+
+**兼容实现**
+- 新增 `src/compat.ts`：缺失时补齐 `Element.prototype.replaceChildren`（先清空再 append，字符串转 TextNode）与 `String.prototype.replaceAll`（含 RegExp 分支）；`src/main.ts` 第一行 `import "./compat";`，保证在任何业务模块之前执行。
+- `vite.config.ts`：`build.target = "chrome83"`，并新增 `cssTarget: "chrome83"`。
+- `index.html`：内联 ES5 启动兜底——`window.onerror` / `unhandledrejection` 捕获 + 8 秒未渲染超时，渲染 `#boot-error` 面板，显示从 UA 解析出的内核版本、UA 与错误文本，并提示升级 Android System WebView；这样以后旧机白屏能直接看到原因，不必连电脑。
+- `src/views/diagnostics.ts`：概览新增 WebView 行（Android 从 UA 解析 `Chrome/x.y.z`，桌面用 Rust 侧 `webviewVersion`），排障时一眼能对上。
+
+**系统分享接入**
+- `AndroidManifest.xml`：MainActivity 增加 `ACTION_SEND` / `ACTION_SEND_MULTIPLE`（`category.DEFAULT`、`mimeType="*/*"`）两个 intent-filter。
+- `MainActivity.kt`：`handleShareIntent()` 读取 `Intent.EXTRA_STREAM`（单个或列表），用 `contentResolver.openInputStream` 拷到 `cacheDir/imports/shared-<ts>/`（文件名取 `OpenableColumns.DISPLAY_NAME`，非法字符替换为 `_`），路径放进 `pendingShared`；`onCreate` 与 `onNewIntent` 都会调用，因此冷启动分享也能先攒着。`takeSharedPaths()` 一次性取走并清空。
+- `LanPipeNativePlugin.kt`：新增 `takeSharedPaths` 命令。
+- `apps/desktop/src-tauri/src/mobile.rs`：新增 `android_take_shared_paths`（Android 调插件；桌面返回空数组），注册进 `lib.rs`。
+- `src/main.ts`：`setupShareIntake()` 在首屏、`visibilitychange`、`focus` 与 2 秒轮询时调用 `androidTakeSharedPaths()`，取到就 `stagePaths()` 并切到发送页，toast `toast.shareStaged`（已从系统分享加入待发送：{count} 项）。
+
+**测试提示词**
+- `docs/mobile/ANDROID-COMPAT-PROMPT.md`：可直接交给测试环境的 AI，含设备信息采集、白屏取证（截图 + boot-error 面板 + `logcat chromium/console` + 应用日志）、分享验证（手动分享与 adb 拉起两种方式）、回传清单与已知降级边界。
+
+**验证**
+- `npm run build`（`tsc --noEmit` + vite，输出 `dist/assets/index-BvagpqOv.js` 70.89 kB）通过；`cargo check -p lanpipe` 通过；`check-i18n` missing none。
+- Android release APK 重建 + zipalign + apksigner → `artifacts\LanPipe_0.1.2_arm64-android.apk` **8,322,281 B**（SHA256 `7D4999A368E91D4CEB7963467AB5EA528043A5EE36F2E51BECC12424FC9CBD74`）。
+- 旧内核（WebView 83）与真机分享入口尚未实测——测试环境当前无可用设备，交由用户按提示词文档复测。
+
+**已知边界**
+- 旧内核下 `color-mix()` 不生效、`gap` 不生效，次要文字颜色偏浅、卡片间距仅靠 margin 兜底；不追求像素一致，保证可读可点。
+- 分享只会出现在「分享到」列表；文件先复制到应用缓存，大文件需要等复制完成才进入待发送区。

@@ -1,3 +1,4 @@
+import "./compat";
 import "./styles/index.css";
 
 import { getVersion } from "@tauri-apps/api/app";
@@ -48,6 +49,7 @@ async function main(): Promise<void> {
     // 原生侧可能还没提供 insets 事件：内部全部容错，CSS 用 env() 兜底
     void initAndroidInsets();
     setupBackNavigation();
+    setupShareIntake();
   } else {
     void api
       .windowShadow()
@@ -89,6 +91,39 @@ async function main(): Promise<void> {
   }
 }
 
+/**
+ * Android：接系统分享。
+ *
+ * 原生侧收到 ACTION_SEND/SEND_MULTIPLE 后会把文件拷进缓存并暂存路径，
+ * 冷启动（前端还没起来）也能先攒着。这里在首屏、回到前台、窗口聚焦时取一次，
+ * 取到就放进待发送区并切到发送页。
+ */
+function setupShareIntake(): void {
+  let busy = false;
+  const drain = async (): Promise<void> => {
+    if (busy) return;
+    busy = true;
+    try {
+      const paths = await api.androidTakeSharedPaths();
+      if (paths.length > 0) {
+        await stagePaths(paths);
+        navigateTab("send");
+        shell?.showToast(t("toast.shareStaged", { count: String(paths.length) }));
+      }
+    } catch {
+      /* 原生命令不可用时忽略 */
+    } finally {
+      busy = false;
+    }
+  };
+  void drain();
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") void drain();
+  });
+  window.addEventListener("focus", () => void drain());
+  // 应用在前台时再次分享不会触发 visibility/focus 变化，轮询兜底（一次 JNI 往返，开销可忽略）
+  window.setInterval(() => void drain(), 2000);
+}
 /** 底部 Tab 切换：替换返回栈顶，不产生新的返回历史。 */
 function navigateTab(route: Route): void {
   if (!shell) return;

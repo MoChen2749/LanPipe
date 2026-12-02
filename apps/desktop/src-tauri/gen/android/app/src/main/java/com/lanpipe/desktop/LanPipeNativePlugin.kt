@@ -338,6 +338,17 @@ class LanPipeNativePlugin(private val appActivity: Activity) : Plugin(appActivit
     }
 
     // ------------------------------------------------------------------
+    // 系统分享：前端取走已暂存的文件路径
+    // ------------------------------------------------------------------
+
+    @Command
+    fun takeSharedPaths(invoke: Invoke) {
+        val paths = MainActivity.takeSharedPaths()
+        Log.i(TAG, "takeSharedPaths: ${paths.size} file(s)")
+        invoke.resolve(pathsPayload(paths))
+    }
+
+    // ------------------------------------------------------------------
     // 工具方法
     // ------------------------------------------------------------------
 

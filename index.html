@@ -4,6 +4,51 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>LanPipe</title>
+    <script>
+      // 启动兜底：老 WebView 上脚本报错时不能只留白屏。
+      (function () {
+        var shown = false;
+        function describe(reason) {
+          if (!reason) return "未知错误";
+          if (typeof reason === "string") return reason;
+          if (reason.message) return reason.message + (reason.filename ? " @ " + reason.filename : "");
+          return String(reason);
+        }
+        function show(title, detail) {
+          if (shown) return;
+          shown = true;
+          var app = document.getElementById("app");
+          if (app && app.childElementCount > 0) return;
+          var box = document.createElement("div");
+          box.setAttribute("id", "boot-error");
+          box.style.cssText =
+            "position:fixed;inset:0;z-index:99999;overflow:auto;padding:20px;background:#fafafa;" +
+            "color:#1a1a1a;font:13px/1.6 'Segoe UI','Microsoft YaHei UI',sans-serif;";
+          var ua = navigator.userAgent || "";
+          var m = /(Chrome|Chromium)\/([\d.]+)/.exec(ua);
+          var webview = m ? m[1] + " " + m[2] : "未知";
+          box.innerHTML =
+            '<div style="font-size:16px;font-weight:600;margin-bottom:8px">' + title + "</div>" +
+            '<div style="margin-bottom:12px;color:#444">界面没有正常加载。请把下面的信息截图或复制给开发者。</div>' +
+            '<div style="background:#fff;border:1px solid #e0e0e0;border-radius:8px;padding:10px;white-space:pre-wrap;word-break:break-all">' +
+            "WebView 内核：" + webview + "\n" +
+            "系统版本：" + (navigator.userAgent || "") + "\n" +
+            "错误：" + detail +
+            "</div>" +
+            '<div style="margin-top:12px;color:#666">如果 WebView 内核低于 86，请先到应用商店更新「Android System WebView」或「Chrome」。</div>';
+          document.body.appendChild(box);
+        }
+        window.addEventListener("error", function (event) {
+          show("界面加载失败", describe(event && (event.error || event.message)));
+        });
+        window.addEventListener("unhandledrejection", function (event) {
+          show("界面加载失败", describe(event && event.reason));
+        });
+        setTimeout(function () {
+          show("界面加载超时", "8 秒内没有完成首屏渲染");
+        }, 8000);
+      })();
+    </script>
   </head>
   <body>
     <div id="app" class="app-root"></div>

@@ -2,7 +2,9 @@ package com.lanpipe.desktop
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.net.wifi.WifiManager
 import android.net.ConnectivityManager
 import android.net.Network
@@ -51,6 +53,19 @@ class MainActivity : TauriActivity() {
         var localNetworkPermission: String = "unknown"
             private set
 
+        /**
+         * 系统分享进来的文件已拷到缓存后的本地绝对路径，等前端取走（取走后清空）。
+         */
+        private val pendingShared = ArrayList<String>()
+
+        fun takeSharedPaths(): List<String> {
+            synchronized(pendingShared) {
+                if (pendingShared.isEmpty()) return emptyList()
+                val copy = ArrayList(pendingShared)
+                pendingShared.clear()
+                return copy
+            }
+        }
         /** 供 LanPipeNativePlugin#getInsets 读取，单位 dp。 */
         @Volatile
         var insetsTopDp: Int = 0
@@ -77,6 +92,8 @@ class MainActivity : TauriActivity() {
         refreshLocalNetworkPermission()
         requestLocalNetworkPermissionIfNeeded()
 
+        // 冷启动由系统分享拉起时，先把文件拷进缓存，等前端取走。
+        handleShareIntent(intent)
         onBackPressedDispatcher.addCallback(
             this,
             object : OnBackPressedCallback(true) {
@@ -118,6 +135,77 @@ class MainActivity : TauriActivity() {
         ViewCompat.requestApplyInsets(root)
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleShareIntent(intent)
+    }
+
+    /**
+     * 处理系统分享：ACTION_SEND（单文件）/ ACTION_SEND_MULTIPLE（多文件）。
+     *
+     * 分享 URI 是 content://，Rust/前端的 std::fs 读不了；先拷到
+     * cacheDir/imports/shared-<ts>/，把绝对路径塞进待发送队列。
+     */
+    private fun handleShareIntent(intent: Intent?) {
+        if (intent == null) return
+        val action = intent.action
+        if (action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE) return
+        val uris = ArrayList<Uri>()
+        if (action == Intent.ACTION_SEND) {
+            @Suppress("DEPRECATION")
+            (intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))?.let { uris.add(it) }
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)?.let { uris.addAll(it) }
+        }
+        if (uris.isEmpty()) {
+            Log.w(TAG, "share intent without EXTRA_STREAM, action=$action")
+            return
+        }
+        val destDir = java.io.File(java.io.File(cacheDir, "imports"), "shared-${System.currentTimeMillis()}")
+        if (!destDir.exists() && !destDir.mkdirs()) {
+            Log.w(TAG, "share intent: cannot create ${destDir.absolutePath}")
+            return
+        }
+        val copied = ArrayList<String>()
+        uris.forEachIndexed { index, uri ->
+            try {
+                val name = queryShareName(uri) ?: "shared-$index"
+                val safe = name.replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                val target = java.io.File(destDir, safe)
+                contentResolver.openInputStream(uri)?.use { input ->
+                    target.outputStream().use { output -> input.copyTo(output) }
+                }
+                if (target.exists()) copied.add(target.absolutePath)
+            } catch (e: Exception) {
+                Log.w(TAG, "share intent: copy failed for $uri", e)
+            }
+        }
+        if (copied.isEmpty()) return
+        synchronized(pendingShared) { pendingShared.addAll(copied) }
+        Log.i(TAG, "share intent: staged ${copied.size}/${uris.size} file(s) in ${destDir.absolutePath}")
+    }
+
+    private fun queryShareName(uri: Uri): String? {
+        return try {
+            contentResolver.query(
+                uri,
+                arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val index = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (index >= 0) cursor.getString(index) else null
+                } else null
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "share intent: query name failed", e)
+            null
+        }
+    }
     override fun onResume() {
         super.onResume()
         refreshLocalNetworkPermission()

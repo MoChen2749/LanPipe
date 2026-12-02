@@ -335,6 +335,7 @@ pub fn run() {
             mobile::android_request_all_files_access,
             mobile::android_public_download_dir,
             mobile::android_pick_files,
+            mobile::android_take_shared_paths,
             mobile::android_pick_folder,
             mobile::android_open_path,
             mobile::android_exit,

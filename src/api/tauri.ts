@@ -98,6 +98,8 @@ export const api = {
   revealPath: (path: string) => invoke<void>("reveal_path", { path }),
   /** Android：SAF 多选文件，原生侧把 content:// 拷到应用缓存后返回本地绝对路径。 */
   androidPickFiles: () => invoke<string[]>("android_pick_files"),
+  /** Android：取走系统分享进来的文件（已拷到缓存，取走即清空）。 */
+  androidTakeSharedPaths: () => invoke<string[]>("android_take_shared_paths"),
   /** Android：SAF 选择目录，原生侧整棵目录树拷到应用缓存后返回本地绝对路径。 */
   androidPickFolder: () => invoke<string[]>("android_pick_folder"),
   /** 默认接收目录（Android 为应用专属目录）。 */

@@ -358,6 +358,28 @@ pub async fn android_pick_folder(_app: tauri::AppHandle) -> Result<Vec<String>, 
     Err("android_pick_folder: 仅在 Android 可用".into())
 }
 
+/// 取走系统分享进来的文件（已由 Kotlin 拷到 `cacheDir/imports/shared-<ts>/`）。
+///
+/// 冷启动分享时前端还没起来，Kotlin 先把路径攒着；前端首屏加载后调用本命令
+/// 一次性取走，取走即清空，避免重复加入待发送区。
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub async fn android_take_shared_paths(app: tauri::AppHandle) -> Result<Vec<String>, String> {
+    use tauri::Manager as _;
+    let handle = app.state::<NativeBridge>().inner().handle.clone();
+    let resp = handle
+        .run_mobile_plugin_async::<PathsResponse>("takeSharedPaths", serde_json::json!({}))
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(resp.paths)
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+pub async fn android_take_shared_paths(_app: tauri::AppHandle) -> Result<Vec<String>, String> {
+    Ok(Vec::new())
+}
+
 /// 用系统应用打开接收到的文件 / 目录（`mode` 为 `file` 或 `folder`）。
 #[cfg(target_os = "android")]
 #[tauri::command]

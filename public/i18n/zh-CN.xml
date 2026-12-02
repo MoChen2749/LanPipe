@@ -756,7 +756,7 @@
 
 
 
-  <string key="toast.copied">已复制 {text}</string>
+  <string key="toast.shareStaged">已从系统分享加入待发送：{count} 项</string>  <string key="toast.copied">已复制 {text}</string>
 
 
 

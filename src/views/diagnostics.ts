@@ -45,6 +45,13 @@ interface DiscoveryDiag {
   wifiIface: string | null;
 }
 
+/** Android 上 WebView 内核版本只能从 UA 里读（桌面端由 Rust 侧读取 Edge WebView2）。 */
+function webviewLabel(desktopVersion?: string): string {
+  if (!isAndroid) return desktopVersion || "-";
+  const match = /(Chrome|Chromium)\/([\d.]+)/.exec(navigator.userAgent);
+  return match ? `${match[1]} ${match[2]}` : "未知";
+}
+
 const row = (label: string, value: string) =>
   el("div", { class: "diag-row" }, el("span", { class: "diag-label", text: label }), el("span", { class: "diag-value", text: value }));
 
@@ -101,10 +108,10 @@ export function mountDiagnostics(container: HTMLElement): () => void {
         row(t("diagnostics.version"), data.version),
         row(t("diagnostics.osBuild"), String(data.osBuild)),
     row(t("diagnostics.builtAt"), data.builtAt ? new Date(data.builtAt * 1000).toLocaleString() : "-"),
+        row(t("diagnostics.webview"), webviewLabel(data.webviewVersion)),
         ...(isAndroid
           ? []
           : [
-              row(t("diagnostics.webview"), data.webviewVersion || "-"),
               row(
                 t("diagnostics.transparency"),
                 data.transparencyRegressed

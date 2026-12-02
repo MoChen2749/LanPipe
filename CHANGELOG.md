@@ -12,6 +12,8 @@
 - Android 17 本地网络权限：Manifest 声明并运行时申请 `ACCESS_LOCAL_NETWORK`（Local Network Protection），诊断页新增「本地网络权限」行；公告/回执发送失败前 3 次打印 errno 便于排障。
 - Android 发现修正：多播出口与公告目标固定到 Wi-Fi 网卡，优先 `wlan*` 并跳过蜂窝/VPN 接口；公告同时发多播、子网广播与受限广播。
 - 网络层日志回调 `lanpipe_net::set_logger`，Android 日志写入 `cache/LanPipe/lanpipe.log`（含发现接口/公告目标/本机地址），便于真机排障。
+- 兼容旧版 WebView：构建目标降到 Chrome 83，新增 `src/compat.ts` 兜底 `Element.replaceChildren` 与 `String.prototype.replaceAll`，启动失败时显示 `#boot-error` 面板（内核版本/UA/错误）；诊断页概览新增 WebView 版本行。
+- 系统分享接入：文件管理器「分享」列表可见 LanPipe，`ACTION_SEND`/`ACTION_SEND_MULTIPLE` 的文件先拷到应用缓存，再自动加入待发送区并切到发送页。
 
 ### 修复
 
@@ -23,6 +25,7 @@
 - 真机开着 VPN/代理时局域网不可用：Android 启动时把进程网络绑定到 Wi-Fi（排除 VPN 传输）；发现服务对收到的公告单播回执，并在诊断页新增「发送失败」计数。
 - Android 接收目录：设置页「选择…」改为底部面板（应用专属目录 / 公共下载目录 Download/LanPipe），后者需「所有文件访问」权限并会跳系统授权页；修复 check_download_dir 参数名不匹配导致的 missing required key path，以及保存设置重启网络时偶发的 UDP 绑定失败（短重试）。
 - 真机发现仍失败（诊断显示「Wi-Fi 网卡」为 VPN 地址）：发现服务的接口选择与公告目标改为每轮动态刷新；`android_preferred_ipv4()` 排除 `vgate/vpn/wg/tap` 等虚拟网卡与 `/31`、`/32` 点对点地址；Android 注册 Wi-Fi `NetworkCallback`，Wi-Fi 上线或切换时重新绑定进程网络。
+- Android 10 / WebView 83 打开后整页白屏：产物使用了 WebView 83 不支持的 `replaceChildren`/`replaceAll` 等新 API（且构建目标为 Chrome 105），已降级构建目标并加运行期兜底，同时内联启动失败面板便于旧机自查。
 
 ## [0.1.2] - 2026-11-27
 
