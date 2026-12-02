@@ -958,3 +958,8 @@ ot_required），诊断页新增「本地网络权限」行：已授予 / 未授
 
 **说明**
 - Android 10 的默认接收目录（应用专属 `Android/data/<包名>/files/Download/LanPipe`）无需任何权限即可写入，也是该版本的推荐用法；需要把文件放到公共下载目录只能靠 Android 11+ 的「所有文件访问」，或后续用 MediaStore 导出（暂未实现）。
+
+**产物（Android 10 存储修复）**
+- `artifacts\LanPipe_0.1.2_arm64-android.apk`：8,322,281 B（SHA256 `EB37CA3BFC844E8049D51EBCE1FF24838A6629A9C9503E1C16C9215AA84A938D`）
+- `artifacts\LanPipe_0.1.2_x64_zh-CN.msi`：4,452,352 B（SHA256 `8DD90FA1C725DFA7…`，已重签 `.msi.sig`）
+- `artifacts\LanPipe_0.1.2_x64-windows.exe`：10,598,912 B（SHA256 `FCA4863A35ADA791…`）
