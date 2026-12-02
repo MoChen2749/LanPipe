@@ -90,14 +90,16 @@ class LanPipeNativePlugin(private val appActivity: Activity) : Plugin(appActivit
 
     @Command
     fun allFilesAccess(invoke: Invoke) {
-        val granted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            Environment.isExternalStorageManager()
-        } else {
-            true
-        }
+        val sdk = Build.VERSION.SDK_INT
+        // Android 10（API 29）起分区存储生效，「所有文件访问」是 API 30 才有的能力；
+        // API 29 上即便有 WRITE_EXTERNAL_STORAGE 也无法写公共 Download，故标记为不支持。
+        val supported = sdk >= Build.VERSION_CODES.R
+        val granted = supported && Environment.isExternalStorageManager()
         invoke.resolve(
             JSObject().apply {
                 put("granted", granted)
+                put("supported", supported)
+                put("sdk", sdk)
             }
         )
     }
@@ -105,6 +107,11 @@ class LanPipeNativePlugin(private val appActivity: Activity) : Plugin(appActivit
     @Command
     fun requestAllFilesAccess(invoke: Invoke) {
         try {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                // Android 10 及以下没有「所有文件访问」，前端会提示改用应用专属目录。
+                invoke.resolve()
+                return
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 val intent = Intent(
                     Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,

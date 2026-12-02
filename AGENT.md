@@ -936,3 +936,25 @@ ot_required），诊断页新增「本地网络权限」行：已授予 / 未授
 **已知边界**
 - 旧内核下 `color-mix()` 不生效、`gap` 不生效，次要文字颜色偏浅、卡片间距仅靠 margin 兜底；不追求像素一致，保证可读可点。
 - 分享只会出现在「分享到」列表；文件先复制到应用缓存，大文件需要等复制完成才进入待发送区。
+
+### 16.23 Android 10 存储限制与存储能力上报（2026-12-03）
+
+**现象**
+- MIUI 12 / Android 10（API 29）上界面已正常渲染（WebView 83 兼容生效），但：
+  - 选择「公共下载目录」后无法创建文件，也没有任何权限申请；
+  - 用户反馈「无法选择文件」。
+
+**根因**
+- 「所有文件访问」（`MANAGE_EXTERNAL_STORAGE`）是 **Android 11（API 30）** 才有的能力。Android 10 起分区存储（Scoped Storage）对 `targetSdk >= 29` 的应用生效，普通应用**无法**直接写 `/storage/emulated/0/Download`，给 `WRITE_EXTERNAL_STORAGE` 也没用。
+- 旧实现里 `allFilesAccess()` 对 API < 30 直接返回 `true`，于是前端误以为已授权，设置里能选中公共目录，但实际写入必然失败（接收报错），也没有任何权限提示。
+- 「选择文件」失败时前端在 `catch` 里静默回退到桌面 dialog 插件（Android 上不可用），表现为点了完全没反应。
+
+**修复**
+- `LanPipeNativePlugin.kt`：`allFilesAccess` 改为返回 `{granted, supported, sdk}`，`supported = SDK >= 30`；`requestAllFilesAccess` 在 API < 30 时直接 resolve（不再尝试打开不存在的系统页）。
+- Rust `mobile::android_all_files_access` 返回 `StorageAccess { granted, supported, sdk }`；桌面端固定 `granted/supported = true`。
+- 前端 `choosePublicDownloadDir()`：`supported === false` 时 toast 说明 Android 10 及以下不能写公共目录、请用应用专属目录（`Android/data/com.lanpipe.desktop/files/Download/LanPipe`，文件管理器可见）；支持但未授权时才跳授权页。
+- `pickFiles` / `pickFolder` 的原生失败不再静默回退，直接 toast 具体错误，避免「点了没反应」。
+- 诊断页「网络」卡片新增「存储权限」行：已授予 / 未授予 / Android 10 及以下不支持公共目录。
+
+**说明**
+- Android 10 的默认接收目录（应用专属 `Android/data/<包名>/files/Download/LanPipe`）无需任何权限即可写入，也是该版本的推荐用法；需要把文件放到公共下载目录只能靠 Android 11+ 的「所有文件访问」，或后续用 MediaStore 导出（暂未实现）。

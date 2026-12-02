@@ -105,7 +105,9 @@ export const api = {
   /** 默认接收目录（Android 为应用专属目录）。 */
   defaultDownloadDir: () => invoke<string>("default_download_dir_path"),
   /** Android：是否持有「所有文件访问」权限（公共下载目录需要）。 */
-  androidAllFilesAccess: () => invoke<boolean>("android_all_files_access"),
+  /** Android 存储能力：granted=已授权，supported=系统是否支持（Android 11+）。 */
+  androidAllFilesAccess: () =>
+    invoke<{ granted: boolean; supported: boolean; sdk: number }>("android_all_files_access"),
   /** Android：打开系统「所有文件访问」授权页。 */
   androidRequestAllFilesAccess: () => invoke<void>("android_request_all_files_access"),
   /** Android：公共下载目录（/storage/emulated/0/Download/LanPipe）。 */

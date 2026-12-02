@@ -255,27 +255,48 @@ pub async fn android_local_network_status(app: tauri::AppHandle) -> Result<Strin
 pub async fn android_local_network_status(_app: tauri::AppHandle) -> Result<String, String> {
     Ok("not_required".into())
 }
+/// Android 存储能力：是否支持「所有文件访问」以及是否已授予。
+#[derive(serde::Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageAccess {
+    /// 当前系统是否支持该能力（Android 11+ 才有 MANAGE_EXTERNAL_STORAGE）
+    pub granted: bool,
+    /// Android 10 及以下为 false，前端据此提示改用应用专属目录
+    pub supported: bool,
+    pub sdk: i32,
+}
+
 /// 是否持有「所有文件访问」权限（Android 11+ 公共下载目录需要）。
 #[cfg(target_os = "android")]
 #[tauri::command]
-pub async fn android_all_files_access(app: tauri::AppHandle) -> Result<bool, String> {
+pub async fn android_all_files_access(app: tauri::AppHandle) -> Result<StorageAccess, String> {
     use tauri::Manager as _;
     #[derive(serde::Deserialize)]
     struct Resp {
         granted: bool,
+        supported: bool,
+        sdk: i32,
     }
     let handle = app.state::<NativeBridge>().inner().handle.clone();
     let resp: Resp = handle
         .run_mobile_plugin_async::<Resp>("allFilesAccess", ())
         .await
         .map_err(|e| e.to_string())?;
-    Ok(resp.granted)
+    Ok(StorageAccess {
+        granted: resp.granted,
+        supported: resp.supported,
+        sdk: resp.sdk,
+    })
 }
 
 #[cfg(not(target_os = "android"))]
 #[tauri::command]
-pub async fn android_all_files_access(_app: tauri::AppHandle) -> Result<bool, String> {
-    Ok(true)
+pub async fn android_all_files_access(_app: tauri::AppHandle) -> Result<StorageAccess, String> {
+    Ok(StorageAccess {
+        granted: true,
+        supported: true,
+        sdk: 0,
+    })
 }
 
 /// 打开系统「所有文件访问」授权页。

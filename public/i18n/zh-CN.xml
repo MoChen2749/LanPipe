@@ -154,7 +154,10 @@
 
 
 
-  <string key="diagnostics.downloadDir">接收目录</string>
+  <string key="diagnostics.storageAccess">存储权限</string>
+  <string key="diagnostics.storageGranted">已授予「所有文件访问」</string>
+  <string key="diagnostics.storageDenied">未授予，公共下载目录不可用</string>
+  <string key="diagnostics.storageUnsupported">Android 10 及以下不支持公共目录，文件保存在应用专属目录</string>  <string key="diagnostics.downloadDir">接收目录</string>
 
   <string key="diagnostics.discoveryCard">局域网发现</string>
   <string key="diagnostics.discoveryState">状态</string>
@@ -792,7 +795,7 @@
 
 
 
-  <string key="toast.dirFail">目录不可写</string>
+  <string key="toast.dirUnsupported">Android 10 及以下系统无法写入公共下载目录，请使用应用专属目录（文件管理器中位于 Android/data/com.lanpipe.desktop/files/Download/LanPipe）</string>  <string key="toast.dirFail">目录不可写</string>
 
 
 

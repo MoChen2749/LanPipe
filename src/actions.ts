@@ -104,7 +104,10 @@ export async function pickFiles(): Promise<void> {
       if (paths.length > 0) await stagePaths(paths);
       return;
     } catch (err) {
-      console.warn("[lanpipe] android_pick_files failed, fallback to dialog plugin", err);
+      // 原生选择器失败时不要静默回退到桌面插件（Android 上不可用，表现为「点了没反应」）
+      console.warn("[lanpipe] android_pick_files failed", err);
+      toast(String(err));
+      return;
     }
   }
   const picked = await open({ multiple: true, directory: false });
@@ -119,7 +122,9 @@ export async function pickFolder(): Promise<void> {
       if (paths.length > 0) await stagePaths(paths);
       return;
     } catch (err) {
-      console.warn("[lanpipe] android_pick_folder failed, fallback to dialog plugin", err);
+      console.warn("[lanpipe] android_pick_folder failed", err);
+      toast(String(err));
+      return;
     }
   }
   const picked = await open({ multiple: false, directory: true });
@@ -298,8 +303,13 @@ async function choosePublicDownloadDir(publicDir: string): Promise<string | null
     return null;
   }
   try {
-    const granted = await api.androidAllFilesAccess();
-    if (!granted) {
+    const access = await api.androidAllFilesAccess();
+    if (!access.supported) {
+      // Android 10 及以下：分区存储生效，普通应用无法写公共 Download 目录
+      toast(t("toast.dirUnsupported"));
+      return null;
+    }
+    if (!access.granted) {
       await api.androidRequestAllFilesAccess();
       toast(t("toast.allFilesNeed"));
       return null;
