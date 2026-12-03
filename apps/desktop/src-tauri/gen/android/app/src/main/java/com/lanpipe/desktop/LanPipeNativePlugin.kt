@@ -91,14 +91,24 @@ class LanPipeNativePlugin(private val appActivity: Activity) : Plugin(appActivit
     @Command
     fun allFilesAccess(invoke: Invoke) {
         val sdk = Build.VERSION.SDK_INT
-        // Android 10（API 29）起分区存储生效，「所有文件访问」是 API 30 才有的能力；
-        // API 29 上即便有 WRITE_EXTERNAL_STORAGE 也无法写公共 Download，故标记为不支持。
+        // 存储能力按版本分层：
+        // - API <= 28（Android 9 及以下）：WRITE_EXTERNAL_STORAGE 运行时权限 + 直接路径可写公共 Download；
+        // - API 29（Android 10）：分区存储生效，直接路径写公共目录被禁止，需走 MediaStore；
+        // - API >= 30：可用「所有文件访问」（MANAGE_EXTERNAL_STORAGE）直接路径写任意存储。
+        val legacy = sdk <= Build.VERSION_CODES.P
         val supported = sdk >= Build.VERSION_CODES.R
-        val granted = supported && Environment.isExternalStorageManager()
+        val granted = when {
+            legacy -> appActivity.checkSelfPermission(
+                android.Manifest.permission.WRITE_EXTERNAL_STORAGE
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            supported -> Environment.isExternalStorageManager()
+            else -> false
+        }
         invoke.resolve(
             JSObject().apply {
                 put("granted", granted)
                 put("supported", supported)
+                put("legacy", legacy)
                 put("sdk", sdk)
             }
         )
@@ -107,8 +117,17 @@ class LanPipeNativePlugin(private val appActivity: Activity) : Plugin(appActivit
     @Command
     fun requestAllFilesAccess(invoke: Invoke) {
         try {
+            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
+                // Android 9 及以下：直接申请旧版写存储权限
+                appActivity.requestPermissions(
+                    arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE),
+                    0x4C50
+                )
+                invoke.resolve()
+                return
+            }
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-                // Android 10 及以下没有「所有文件访问」，前端会提示改用应用专属目录。
+                // Android 10：分区存储，没有「所有文件访问」，公共目录需走 MediaStore（暂未开放）
                 invoke.resolve()
                 return
             }

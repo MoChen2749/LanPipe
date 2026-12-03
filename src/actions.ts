@@ -304,8 +304,8 @@ async function choosePublicDownloadDir(publicDir: string): Promise<string | null
   }
   try {
     const access = await api.androidAllFilesAccess();
-    if (!access.supported) {
-      // Android 10 及以下：分区存储生效，普通应用无法写公共 Download 目录
+    if (!access.supported && !access.legacy) {
+      // Android 10：分区存储生效，直接路径写公共 Download 被禁止，只能先用应用目录
       toast(t("toast.dirUnsupported"));
       return null;
     }

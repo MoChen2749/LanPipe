@@ -963,3 +963,12 @@ ot_required），诊断页新增「本地网络权限」行：已授予 / 未授
 - `artifacts\LanPipe_0.1.2_arm64-android.apk`：8,322,281 B（SHA256 `EB37CA3BFC844E8049D51EBCE1FF24838A6629A9C9503E1C16C9215AA84A938D`）
 - `artifacts\LanPipe_0.1.2_x64_zh-CN.msi`：4,452,352 B（SHA256 `8DD90FA1C725DFA7…`，已重签 `.msi.sig`）
 - `artifacts\LanPipe_0.1.2_x64-windows.exe`：10,598,912 B（SHA256 `FCA4863A35ADA791…`）
+
+### 16.24 Android 低版本用户存储目录调研（2026-12-03）
+
+见 `docs/mobile/ANDROID-STORAGE.md`。要点：
+
+- API ≤ 28：`WRITE_EXTERNAL_STORAGE` + 直接路径可写公共目录（已实现，选「公共下载目录」会先申请权限）。
+- API 29（Android 10）：分区存储禁止直接路径写公共目录，`requestLegacyExternalStorage` 在 `targetSdk=37` 下被忽略；正确做法是 `MediaStore.Downloads` 插入（无需权限）或 SAF 目录树。
+- API ≥ 30：可用「所有文件访问」直接路径写，或用 `MediaStore` / SAF。
+- 计划：接收仍写应用专属目录，传输结束后提供「保存到」导出——下载目录走 MediaStore（29+）或直接路径（≤28），自选文件夹走 SAF `ACTION_OPEN_DOCUMENT_TREE` 持久化授权。

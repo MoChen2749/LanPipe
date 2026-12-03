@@ -65,7 +65,7 @@ export function mountDiagnostics(container: HTMLElement): () => void {
     let data: Diagnostics | null = null;
     let disc: DiscoveryDiag | null = null;
     let netPerm = "";
-    let storage: { granted: boolean; supported: boolean; sdk: number } | null = null;
+    let storage: { granted: boolean; supported: boolean; legacy: boolean; sdk: number } | null = null;
     let error = "";
     try {
       data = await api.diagnostics();
@@ -155,7 +155,7 @@ export function mountDiagnostics(container: HTMLElement): () => void {
           ? [
               row(
                 t("diagnostics.storageAccess"),
-                !storage.supported
+                !storage.supported && !storage.legacy
                   ? t("diagnostics.storageUnsupported")
                   : storage.granted
                     ? t("diagnostics.storageGranted")

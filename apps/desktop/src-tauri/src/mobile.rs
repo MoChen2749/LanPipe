@@ -259,10 +259,12 @@ pub async fn android_local_network_status(_app: tauri::AppHandle) -> Result<Stri
 #[derive(serde::Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct StorageAccess {
-    /// 当前系统是否支持该能力（Android 11+ 才有 MANAGE_EXTERNAL_STORAGE）
+    /// 是否已获得写公共目录所需权限（Android 11+：所有文件访问；Android 9 及以下：旧版写存储）
     pub granted: bool,
-    /// Android 10 及以下为 false，前端据此提示改用应用专属目录
+    /// Android 11+ 是否有「所有文件访问」能力
     pub supported: bool,
+    /// Android 9 及以下：可用 WRITE_EXTERNAL_STORAGE + 直接路径写公共 Download
+    pub legacy: bool,
     pub sdk: i32,
 }
 
@@ -275,6 +277,7 @@ pub async fn android_all_files_access(app: tauri::AppHandle) -> Result<StorageAc
     struct Resp {
         granted: bool,
         supported: bool,
+        legacy: bool,
         sdk: i32,
     }
     let handle = app.state::<NativeBridge>().inner().handle.clone();
@@ -285,6 +288,7 @@ pub async fn android_all_files_access(app: tauri::AppHandle) -> Result<StorageAc
     Ok(StorageAccess {
         granted: resp.granted,
         supported: resp.supported,
+        legacy: resp.legacy,
         sdk: resp.sdk,
     })
 }
@@ -295,6 +299,7 @@ pub async fn android_all_files_access(_app: tauri::AppHandle) -> Result<StorageA
     Ok(StorageAccess {
         granted: true,
         supported: true,
+        legacy: false,
         sdk: 0,
     })
 }
