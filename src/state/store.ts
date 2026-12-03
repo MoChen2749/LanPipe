@@ -68,8 +68,23 @@ export function subscribe(fn: Listener): () => void {
   return () => listeners.delete(fn);
 }
 
+let notifyScheduled = false;
+
+/**
+ * 通知订阅者重绘。
+ *
+ * 传输进度事件是高频的（每 200ms 一次），且一次事件可能连带触发状态变更与本地统计，
+ * 这里合并到下一帧统一通知，避免同一帧内重复重建整个视图。
+ */
 export function notify(): void {
-  for (const fn of listeners) fn();
+  if (notifyScheduled) return;
+  notifyScheduled = true;
+  const flush = () => {
+    notifyScheduled = false;
+    for (const fn of listeners) fn();
+  };
+  if (typeof requestAnimationFrame === "function") requestAnimationFrame(flush);
+  else window.setTimeout(flush, 16);
 }
 
 export function setSettings(settings: AppConfig): void {

@@ -153,9 +153,12 @@ function navigate(route: Route, push = true): void {
   shell.content.classList.add("view-enter");
   if (to > from) shell.content.classList.add("view-slide-forward");
   else if (to < from) shell.content.classList.add("view-slide-back");
+  // 入场动画只播一次：状态刷新会重建卡片，若保留 view-enter 每次重建都会重新触发
+  // lp-fade-in/lp-rise（400-500ms、带延迟），传输进度刷新时整页看起来一直在闪烁。
   window.setTimeout(() => {
     shell.content.classList.remove("view-slide-forward", "view-slide-back");
-  }, 400);
+    shell.content.classList.remove("view-enter");
+  }, 750);
 
   if (route === "send") cleanup = mountSend(shell.content);
   else if (route === "receive") cleanup = mountReceive(shell.content, navigate);

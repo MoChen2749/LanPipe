@@ -25,8 +25,10 @@ const IPV4 = /^(\d{1,3}\.){3}\d{1,3}(:\d{2,5})?$/;
 export function mountSend(container: HTMLElement): () => void {
   const render = () =>
     withFocusPreserved(() => {
+      const scrollTop = container.scrollTop;
       clear(container);
       container.append(build());
+      container.scrollTop = scrollTop;
     });
   const unsub = subscribe(render);
   render();

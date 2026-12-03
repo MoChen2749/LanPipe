@@ -991,3 +991,22 @@ ot_required），诊断页新增「本地网络权限」行：已授予 / 未授
 
 **说明**
 - 应用专属目录仍然是默认接收位置（无需任何权限）；「保存到下载」只是把已接收的内容再导出到公共位置，避免传输过程中因权限/MediaStore 写入失败影响接收本身。
+
+### 16.25 传输时界面闪烁：入场动画重复触发（2026-12-03）
+
+**现象**
+- 传输文件时双端界面持续闪烁刷新，像整页在反复重绘。
+
+**根因**
+- 路由切换时 `navigate()` 给 `.content` 加上 `view-enter` 类以播放入场动画，但**只移除了 `view-slide-*`，从未移除 `view-enter`**。
+- `motion.css` 里的 `.content.view-enter .card {... animation: lp-fade-in / lp-rise ... both}` 会对**新建的卡片**重新播放动画；而传输进度事件（每 200ms 一次）会触发 `subscribe` 全量重建视图，于是每张卡片每 200ms 重新从透明/下移开始播 400–500ms 动画（还带 60–220ms 延迟）→ 视觉上整页闪烁。
+
+**修复**
+- `src/main.ts`：入场动画结束（750ms）后同时移除 `view-enter`，保证入场动画每次导航只播一次。
+- `src/state/store.ts`：`notify()` 改为按帧合并（`requestAnimationFrame`，无 rAF 时 16ms 定时器），避免同一帧内多次重建。
+- `src/views/send.ts`、`src/views/receive.ts`：重绘前后保存/恢复 `container.scrollTop`，进度刷新不再把页面滚回顶部。
+
+**验证**
+- 桌面 CDP：导航后 60ms 时 `.content` 带 `view-enter` 且 6 张卡片处于动画中；1.2s 后 `view-enter` 已移除、动画数 0，此后进度重绘不再触发入场动画。
+
+**附注**：本机 Windows 的默认 %TEMP%（C:\Users\ADMINI~1\AppData\Local\Temp\1）ACL 受限时，MSVC link.exe 会报 LNK1104: 无法打开文件 ...\lnk{...}.tmp；跑 cargo test/clippy 前把 TEMP/TMP 指到 	arget\tmp 即可（CI 不受影响）。

@@ -11,8 +11,10 @@ import { invoke } from "@tauri-apps/api/core";
 export function mountReceive(container: HTMLElement, navigate: (route: Route) => void): () => void {
   const render = () =>
     withFocusPreserved(() => {
+      const scrollTop = container.scrollTop;
       clear(container);
       container.append(build(navigate));
+      container.scrollTop = scrollTop;
     });
   const unsub = subscribe(render);
   render();
