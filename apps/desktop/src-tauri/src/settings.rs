@@ -358,10 +358,48 @@ pub fn default_download_dir_path(app: AppHandle) -> Result<String, String> {
     default_download_dir(&app)
 }
 
-/// 下载目录里最近一次接收的根目录（用于 Android「保存到下载」）。
+/// 读取上一次接收会话的记录（接收目录 + 相对文件列表）。
+fn last_receive_manifest() -> Option<(PathBuf, Vec<String>)> {
+    let state = lanpipe_net::journal::default_state_dir();
+    let raw = fs::read(state.join("last-receive.json")).ok()?;
+    let value: serde_json::Value = serde_json::from_slice(&raw).ok()?;
+    let root = PathBuf::from(value.get("root")?.as_str()?);
+    let files = value
+        .get("files")?
+        .as_array()?
+        .iter()
+        .filter_map(|item| item.as_str().map(str::to_string))
+        .collect::<Vec<_>>();
+    Some((root, files))
+}
+
+/// 上一次接收目录（用于 Android「保存到下载」）；没有记录时回退到扫描下载目录。
 #[tauri::command]
 pub fn latest_received_dir(app: AppHandle) -> Result<Option<String>, String> {
-    let cfg = snapshot(&app)?;
+    if let Some((root, files)) = last_receive_manifest() {
+        if root.is_dir() && !files.is_empty() {
+            return Ok(Some(root.to_string_lossy().into_owned()));
+        }
+    }
+    latest_received_dir_by_mtime(&app)
+}
+
+/// 上一次接收的文件（绝对路径），只导出这批文件而不是整个接收目录。
+#[tauri::command]
+pub fn latest_received_files(app: AppHandle) -> Result<Vec<String>, String> {
+    let Some((root, files)) = last_receive_manifest() else {
+        return Ok(Vec::new());
+    };
+    let _ = app;
+    Ok(files
+        .into_iter()
+        .map(|rel| root.join(rel).to_string_lossy().into_owned())
+        .filter(|path| PathBuf::from(path).is_file())
+        .collect())
+}
+
+fn latest_received_dir_by_mtime(app: &AppHandle) -> Result<Option<String>, String> {
+    let cfg = snapshot(app)?;
     let root = PathBuf::from(&cfg.download_dir);
     let entries = match fs::read_dir(&root) {
         Ok(v) => v,

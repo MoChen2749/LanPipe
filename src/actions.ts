@@ -332,7 +332,9 @@ async function choosePublicDownloadDir(publicDir: string): Promise<string | null
 export async function exportReceivedTo(target: "downloads" | "tree"): Promise<void> {
   try {
     const src = await api.latestReceivedDir();
-    if (!src) {
+    // 只导出「本次接收」的文件，而不是整个接收目录（目录里可能有用户自己的文件）。
+    const files = await api.latestReceivedFiles();
+    if (!src || files.length === 0) {
       toast(t("toast.exportEmpty"));
       return;
     }
@@ -340,7 +342,7 @@ export async function exportReceivedTo(target: "downloads" | "tree"): Promise<vo
       const picked = await api.androidPickReceiveTree();
       if (!picked?.uri) return;
       toast(t("toast.exporting"));
-      const res = await api.androidExportReceived(src, "tree", picked.uri);
+      const res = await api.androidExportReceived(src, "tree", picked.uri, files);
       toast(t("toast.exportDone", { files: String(res.files), dest: res.dest }));
       return;
     }
@@ -352,13 +354,13 @@ export async function exportReceivedTo(target: "downloads" | "tree"): Promise<vo
         return;
       }
       toast(t("toast.exporting"));
-      const res = await api.androidExportReceived(src, "legacy");
+      const res = await api.androidExportReceived(src, "legacy", null, files);
       toast(t("toast.exportDone", { files: String(res.files), dest: res.dest }));
       return;
     }
     if (access.supported) {
       toast(t("toast.exporting"));
-      const res = await api.androidExportReceived(src, "downloads");
+      const res = await api.androidExportReceived(src, "downloads", null, files);
       toast(t("toast.exportDone", { files: String(res.files), dest: res.dest }));
       return;
     }

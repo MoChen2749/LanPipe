@@ -88,14 +88,8 @@ async fn resume_skips_completed_files_and_finishes() {
 
     // 模拟「进程被强杀」的残留：给一个尚未完成的文件写半截 .lp-part，
     // 续传时应被清理并重新接收，而不是把脏数据 rename 成正式文件。
-    let dest_roots: Vec<PathBuf> = std::fs::read_dir(&dest)
-        .unwrap()
-        .filter_map(|e| e.ok())
-        .map(|e| e.path())
-        .filter(|p| p.is_dir())
-        .collect();
-    assert_eq!(dest_roots.len(), 1, "第一次传输应已建立接收根目录");
-    let first_root = &dest_roots[0];
+    // 接收端直接写 dest，不再有单独的会话根目录。
+    let first_root = &dest;
     // 造一个「journal 说完成但文件已丢失」的场景：删掉任一已接收文件，
     // 再放一个半截 .lp-part。续传应发现文件缺失 → 清理残留 → 重新接收。
     let victim_rel = snapshot(&src)
@@ -155,15 +149,7 @@ async fn resume_skips_completed_files_and_finishes() {
         .expect("续传发送失败");
     receiver2.stop();
 
-    // 接收根是一层包装目录（LanPipe-<时间戳>），比较其内部文件树。
-    let roots: Vec<PathBuf> = std::fs::read_dir(&dest)
-        .unwrap()
-        .filter_map(|e| e.ok())
-        .map(|e| e.path())
-        .filter(|p| p.is_dir())
-        .collect();
-    assert_eq!(roots.len(), 1, "续传后应只有一个接收根目录: {roots:?}");
-    assert_eq!(snapshot(&roots[0]), expected, "续传后文件树应与源一致");
+    assert_eq!(snapshot(&dest), expected, "续传后文件树应与源一致");
     let skipped = first_progress_files.expect("续传应上报初始进度");
     assert!(
         skipped >= 6,

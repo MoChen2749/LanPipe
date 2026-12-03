@@ -349,6 +349,7 @@ pub async fn android_export_received(
     src: String,
     mode: String,
     tree_uri: Option<String>,
+    files: Vec<String>,
 ) -> Result<serde_json::Value, String> {
     use tauri::Manager as _;
     let handle = app.state::<NativeBridge>().inner().handle.clone();
@@ -356,6 +357,7 @@ pub async fn android_export_received(
         "src": src,
         "mode": mode,
         "treeUri": tree_uri,
+        "files": files,
     });
     handle
         .run_mobile_plugin_async::<serde_json::Value>("exportReceived", args)
@@ -370,6 +372,7 @@ pub async fn android_export_received(
     _src: String,
     _mode: String,
     _tree_uri: Option<String>,
+    _files: Vec<String>,
 ) -> Result<serde_json::Value, String> {
     Err("仅 Android 支持导出".into())
 }

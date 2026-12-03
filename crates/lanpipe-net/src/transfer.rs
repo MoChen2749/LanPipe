@@ -91,6 +91,7 @@ struct PartState {
 struct Session {
     id: String,
     root: PathBuf,
+    state_root: PathBuf,
     rel_paths: HashMap<u32, String>,
     sizes: HashMap<u32, u64>,
     total_files: u64,
@@ -357,6 +358,17 @@ impl Session {
         {
             return;
         }
+        // 记录本次接收的文件（相对接收目录），供「保存到下载/文件夹」只导出本批文件。
+        let mut files: Vec<String> = self.rel_paths.values().cloned().collect();
+        files.sort();
+        let manifest = serde_json::json!({
+            "root": self.root.display().to_string(),
+            "files": files,
+        });
+        if let Ok(bytes) = serde_json::to_vec(&manifest) {
+            let _ = std::fs::create_dir_all(&self.state_root);
+            let _ = std::fs::write(self.state_root.join("last-receive.json"), bytes);
+        }
         let _ = self.events.send(TransferEvent::Received {
             session_id: self.id.clone(),
             files: self.files_done.load(Ordering::Relaxed),
@@ -464,7 +476,7 @@ impl ReceiverHandle {
     }
 }
 
-/// 启动接收端：`bind` 通常为 `0.0.0.0:<tcp_port>`，收到文件直接写入 `dest_root/<root_name>/...`。
+/// 启动接收端：`bind` 通常为 `0.0.0.0:<tcp_port>`，收到文件直接写入 `dest_root/...`（不额外套会话目录）。
 pub async fn start_receiver(
     bind: SocketAddr,
     dest_root: PathBuf,
@@ -563,7 +575,10 @@ async fn handle_conn(
                 .and_then(safe_root_name)
                 .or_else(|| safe_root_name(&offer.root_name))
                 .unwrap_or_else(new_root_name);
-            let root = dest_root.join(&root_name);
+            // 直接把文件写进用户设定的接收目录，不再套一层「会话目录」：
+            // 单文件就是 <接收目录>/文件名，文件夹就是 <接收目录>/文件夹名。
+            // root_name 只用于 journal 标识与日志。
+            let root = dest_root.clone();
             let mut rel_paths = HashMap::new();
             let mut sizes = HashMap::new();
             let mut total_bytes = 0u64;
@@ -645,6 +660,7 @@ async fn handle_conn(
             let sess = Arc::new(Session {
                 id: session_id.clone(),
                 root: root.clone(),
+                state_root: state_root.clone(),
                 rel_paths,
                 sizes,
                 total_files,

@@ -339,6 +339,7 @@ pub fn run() {
         mobile::android_pick_receive_tree,
         mobile::android_export_received,
         settings::latest_received_dir,
+        settings::latest_received_files,
             mobile::android_pick_folder,
             mobile::android_open_path,
             mobile::android_exit,

@@ -121,16 +121,10 @@ async fn e2e_directory_transfer_zero_staging() {
     // 等接收端完成最后的 rename
     tokio::time::sleep(Duration::from_millis(300)).await;
 
-    let roots: Vec<PathBuf> = std::fs::read_dir(&dest)
-        .unwrap()
-        .filter_map(Result::ok)
-        .map(|e| e.path())
-        .filter(|p| p.is_dir())
-        .collect();
-    assert_eq!(roots.len(), 1, "应只有一个接收根目录: {roots:?}");
-    let got = snapshot(&roots[0]);
+    // 接收端不再套一层会话目录：内容直接落在 dest 下，顶层名字与源一致。
+    let got = snapshot(&dest);
     assert_eq!(got, expected, "文件树不一致");
-    assert!(!has_archive_or_part(&roots[0]), "不应留下 .lp-part 或归档文件");
+    assert!(!has_archive_or_part(&dest), "不应留下 .lp-part 或归档文件");
 
     let _ = std::fs::remove_dir_all(&src);
     let _ = std::fs::remove_dir_all(&dest);
@@ -207,16 +201,9 @@ async fn e2e_many_small_files_no_verify_race() {
 
     tokio::time::sleep(Duration::from_millis(300)).await;
 
-    let roots: Vec<PathBuf> = std::fs::read_dir(&dest)
-        .unwrap()
-        .filter_map(Result::ok)
-        .map(|e| e.path())
-        .filter(|p| p.is_dir())
-        .collect();
-    assert_eq!(roots.len(), 1, "应只有一个接收根目录: {roots:?}");
-    let got = snapshot(&roots[0]);
+    let got = snapshot(&dest);
     assert_eq!(got, expected, "文件树不一致");
-    assert!(!has_archive_or_part(&roots[0]), "不应留下 .lp-part");
+    assert!(!has_archive_or_part(&dest), "不应留下 .lp-part");
 
     let _ = std::fs::remove_dir_all(&src);
     let _ = std::fs::remove_dir_all(&dest);

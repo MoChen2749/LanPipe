@@ -1010,3 +1010,21 @@ ot_required），诊断页新增「本地网络权限」行：已授予 / 未授
 - 桌面 CDP：导航后 60ms 时 `.content` 带 `view-enter` 且 6 张卡片处于动画中；1.2s 后 `view-enter` 已移除、动画数 0，此后进度重绘不再触发入场动画。
 
 **附注**：本机 Windows 的默认 %TEMP%（C:\Users\ADMINI~1\AppData\Local\Temp\1）ACL 受限时，MSVC link.exe 会报 LNK1104: 无法打开文件 ...\lnk{...}.tmp；跑 cargo test/clippy 前把 TEMP/TMP 指到 	arget\tmp 即可（CI 不受影响）。
+
+### 16.26 接收目录不再套会话目录（2026-12-03）
+
+**问题**
+- 接收完成后，用户设定的保存目录里总是多出一层 `LanPipe-<时间戳>/` 目录，文件都写在它下面。
+
+**根因**
+- 发送端清单里的相对路径本来就是「顶层项名字/子路径」，但接收端用 `dest_root.join(root_name)` 当会话根，`root_name` 固定是 `LanPipe-<unix秒>`，于是多包了一层。
+
+**修复**
+- 接收端直接把文件写进用户设定目录：`<接收目录>/文件名` 或 `<接收目录>/文件夹名/...`（`crates/lanpipe-net/src/transfer.rs` 的 `let root = dest_root.clone()`）。`root_name` 仅用于 journal 标识与日志。
+- 接收完成时写 `<状态目录>/last-receive.json`：`{"root": <接收目录>, "files": [相对路径...]}`。
+- 「保存到下载 / 保存到文件夹…」改为读取该清单，只导出本次接收的文件（不再整目录拷贝），Android 端三种目标（MediaStore、旧版直写、SAF）都保持相对目录结构。
+- 兼容：清单缺失（旧版本接收的历史会话或异常退出）时回退到旧的「扫描下载目录最新子目录 + 整树拷贝」逻辑。
+
+**验证**
+- `cargo test -p lanpipe-net --all-targets` 全绿：e2e（单文件/目录树直接落在 dest 下）、resume、resync 断言改为 `snapshot(&dest)`。
+- 桌面端接收回归：CLI → 桌面端发送，文件直接落到设定的下载目录，无 `LanPipe-*` 目录。

@@ -251,7 +251,7 @@ UDP 发现是可选的：接收端在已知 `IP:端口` 时也可直接接受 `O
 | --- | --- | --- |
 | `version` | u8 | 协议版本，必须等于 `1`，否则接收端回 `Reject`（`crates/lanpipe-net/src/transfer.rs:501-508`） |
 | `session_id` | string | 本次会话 ID，UUID v4 |
-| `root_name` | string | 建议的接收根目录名；发送端默认生成 `LanPipe-<Unix 秒>`（`crates/lanpipe-net/src/transfer.rs:871`）。接收端若命中 journal 会改用 journal 中记录的根名 |
+| `root_name` | string | 会话标识名；发送端默认生成 `LanPipe-<Unix 秒>`（`crates/lanpipe-net/src/transfer.rs`）。接收端仅把它用于 journal 标识与日志，**不再用作落盘子目录**（文件直接写入接收目录） |
 | `entries` | `ManifestEntry[]` | 目录树清单，见下表 |
 | `total_bytes` | u64 | 所有文件大小之和；接收端会按清单重新计算，不信任此字段 |
 | `manifest_digest` | string | 清单摘要，16 位小写十六进制；缺省或空字符串表示不启用续传（`#[serde(default)]`） |
@@ -597,7 +597,7 @@ dest_key = 16 位小写十六进制( xxh64(接收根目录路径的 to_string_lo
 1. `Offer.manifest_digest` 非空。
 2. journal 中存在该 `id` 的记录。
 3. journal 记录的 `size` 等于清单中该文件的 `size`。
-4. 最终目标文件存在（`<下载根>/<root_name>/<path>`），且 `metadata.len()` 等于清单 `size`。
+4. 最终目标文件存在（`<接收目录>/<path>`），且 `metadata.len()` 等于清单 `size`。
 
 只有四条同时满足才把 `id` 放入 `completed`，并把 journal 中的 `xxh64` 放入会话哈希表。**不比对 mtime，也不重新读取文件计算哈希**；journal 由接收端自己写入，被视为本机可信状态。
 
@@ -605,7 +605,7 @@ dest_key = 16 位小写十六进制( xxh64(接收根目录路径的 to_string_lo
 
 ### 7.4 根目录名复用
 
-若 journal 命中，接收端优先使用 journal 首行记录的 `root_name`，而不是 `Offer.root_name`（`crates/lanpipe-net/src/transfer.rs:517-521`）。这样重发同一目录不会落到新的 `LanPipe-<时间戳>` 目录。
+journal 首行记录的 `root_name` 只用于匹配与日志；无论是否命中 journal，文件都直接写入接收目录的相同相对路径，不会生成 `LanPipe-<时间戳>` 会话目录。
 
 ### 7.5 发送端跳过
 
@@ -624,7 +624,7 @@ dest_key = 16 位小写十六进制( xxh64(接收根目录路径的 to_string_lo
 - **粒度**：只支持“整个文件跳过”，没有单文件内部偏移续传。`ResumeState.partial`、`FileOffset{id, offset}` 结构已定义（`crates/lanpipe-proto/src/lib.rs:82-93`），但接收端始终返回空数组，发送端也不使用该字段。
 - **`.lp-part` 生命周期**：接收端打开文件时以 `create + truncate` 新建 `.lp-part`（`crates/lanpipe-net/src/transfer.rs:154-161`），完成后 `rename` 为最终文件。中断残留的 `.lp-part` 在下次同摘要 `Offer` 时删除。
 - **无过期清理**：当前实现没有 journal TTL、数量上限或“保留天数”配置；journal 会一直保留，直到人工删除状态目录。同一目录再次发送会持续命中并跳过已完成文件。
-- **路径安全**：文件路径经过 `safe_rel` 校验，拒绝空串、绝对路径与 `..`（`crates/lanpipe-net/src/transfer.rs:391-406`）。但 `Offer.root_name` 未做同等校验，见 §10.3。
+- **路径安全**：文件路径经过 `safe_rel` 校验，拒绝空串、绝对路径与 `..`（`crates/lanpipe-net/src/transfer.rs`）；`Offer.root_name` 经 `safe_root_name` 校验（只允许单个普通路径段，拒绝 `..`、路径分隔符、盘符）。
 - **状态目录不随下载目录迁移**：`dest_key` 绑定下载根路径字符串，移动或重命名下载目录会使旧 journal 无法命中。
 
 ---
@@ -683,7 +683,7 @@ sequenceDiagram
     Note over S: 重新发送同一目录，按 path/size/mtime_ms/is_dir 计算 manifest_digest
     S->>R: Offer 含 manifest_digest
     R->>R: 读取 journals/dest_key-digest.jsonl
-    R->>R: 复用 journal 首行 root_name
+    R->>R: 按相对路径直接落盘
     R->>R: 校验记录 size 与目标文件长度
     R->>R: 删除未完成文件的 .lp-part
     R-->>S: Accept resume.completed
@@ -751,7 +751,7 @@ LP/1 面向**可信局域网**设计，当前版本没有身份认证、访问�
 - 接收端对任何能连上 TCP 端口并给出合法 `Offer` 的对端自动接受，不弹确认（`crates/lanpipe-net/src/transfer.rs:498-641`）。
 - 发现公告中的 `id`、`name`、`addrs` 无签名，可被伪造；对端地址选择可能被恶意公告引导到任意主机（`crates/lanpipe-net/src/discovery.rs:290-314`）。
 - 发送端只校验接收端的 `Accept`/`Complete` 等帧，不验证对端身份。
-- 任何局域网主机都可以向接收端推送文件，写入其下载根目录下由 `root_name` 指定的子目录。
+- 任何局域网主机都可以向接收端推送文件，直接写入其接收目录（路径经 `safe_rel` 校验，不可越界）。
 
 ### 10.2 传输安全
 
@@ -762,7 +762,7 @@ LP/1 面向**可信局域网**设计，当前版本没有身份认证、访问�
 ### 10.3 路径与文件系统
 
 - 清单内文件路径经过严格校验：拒绝空串、绝对路径、`.`、`..`、盘符前缀等非普通组件（`crates/lanpipe-net/src/transfer.rs:391-406`）。
-- **`Offer.root_name` 未做同等校验**：接收端直接 `dest_root.join(root_name)`（`crates/lanpipe-net/src/transfer.rs:517-521`），恶意发送端可用绝对路径或 `..` 构造跳出下载根目录的写入位置。仅应在可信网络使用，或由后续版本补充校验。
+- ~~`Offer.root_name` 未做同等校验~~：已修复——`root_name` 经 `safe_root_name` 校验（只允许单个普通路径段），且不再参与落盘路径拼接。
 - 不保留文件权限、所有者、符号链接、扩展属性；接收根目录下同路径的最终文件会被覆盖。
 - 不检查磁盘剩余空间与清单总大小，接收端可能被写满磁盘。
 

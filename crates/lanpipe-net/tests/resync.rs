@@ -101,14 +101,7 @@ async fn corrupted_hash_triggers_resync_and_recovers() {
         .expect("发送失败");
 
     tokio::time::sleep(Duration::from_millis(300)).await;
-    let roots: Vec<PathBuf> = std::fs::read_dir(&dest)
-        .unwrap()
-        .filter_map(Result::ok)
-        .map(|e| e.path())
-        .filter(|p| p.is_dir())
-        .collect();
-    assert_eq!(roots.len(), 1);
-    assert_eq!(snapshot(&roots[0]), expected, "重传后文件树应完全一致");
+    assert_eq!(snapshot(&dest), expected, "重传后文件树应完全一致");
 
     std::env::remove_var("LANPIPE_FAULT_DROP_HASH");
     let _ = std::fs::remove_dir_all(&src);

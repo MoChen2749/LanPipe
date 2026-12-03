@@ -108,12 +108,20 @@ export const api = {
   latestReceivedDir: () => invoke<string | null>("latest_received_dir"),
   /** Android：用 SAF 选择「保存到」的文件夹，返回持久化的 tree uri。 */
   androidPickReceiveTree: () => invoke<{ uri: string }>("android_pick_receive_tree"),
-  /** Android：把已接收目录导出到下载（MediaStore/旧版路径）或 SAF 文件夹。 */
-  androidExportReceived: (src: string, mode: "downloads" | "legacy" | "tree", treeUri?: string | null) =>
+  /** 上一次接收的文件（相对接收目录的路径）。 */
+  latestReceivedFiles: () => invoke<string[]>("latest_received_files"),
+  /** Android：把上一次接收的文件导出到下载（MediaStore/旧版路径）或 SAF 文件夹。 */
+  androidExportReceived: (
+    src: string,
+    mode: "downloads" | "legacy" | "tree",
+    treeUri: string | null,
+    files: string[],
+  ) =>
     invoke<{ files: number; bytes: number; dest: string }>("android_export_received", {
       src,
       mode,
-      treeUri: treeUri ?? null,
+      treeUri,
+      files,
     }),
   /** Android：是否持有「所有文件访问」权限（公共下载目录需要）。 */
   /** Android 存储能力：granted=已授权，supported=系统是否支持（Android 11+）。 */
