@@ -1028,3 +1028,13 @@ ot_required），诊断页新增「本地网络权限」行：已授予 / 未授
 **验证**
 - `cargo test -p lanpipe-net --all-targets` 全绿：e2e（单文件/目录树直接落在 dest 下）、resume、resync 断言改为 `snapshot(&dest)`。
 - 桌面端接收回归：CLI → 桌面端发送，文件直接落到设定的下载目录，无 `LanPipe-*` 目录。
+
+**产物（本地重建，2026-12-03）**
+- `LanPipe_0.1.2_arm64-android.apk` 8,375,529 B，SHA256 `9737758A4D0BD3ECE3E439B9BE2E8D172F29F8EC61E8A52CF731D575E782EC97`
+- `LanPipe_0.1.2_x64_zh-CN.msi` 4,472,832 B，SHA256 `0F655059631915AC4E75AE6393EC4FEBDB93C0C46526000134B8F24DDA846AE8`
+- `LanPipe_0.1.2_x64-windows.exe` 10,651,136 B，SHA256 `A7332AA53D1C13B42C8DA7589E1341512C28748C4DCB47530B647F1EA6AE97B1`
+
+**实机回归（桌面，CLI → GUI）**
+- 发送 `layout-single.txt` + `layout-dir/{a.txt,sub/b.txt}`：`SENT files=3 bytes=37`，落盘为
+  `Downloads\LanPipe\layout-single.txt`、`Downloads\LanPipe\layout-dir\a.txt`、`Downloads\LanPipe\layout-dir\sub\b.txt`，**没有** `LanPipe-<时间戳>` 目录。
+- `<状态目录>\last-receive.json` = `{"files":["layout-dir/a.txt","layout-dir/sub/b.txt","layout-single.txt"],"root":"C:\\Users\\Administrator\\Downloads\\LanPipe"}`，内容与相对路径正确。
