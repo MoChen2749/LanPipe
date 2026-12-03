@@ -323,6 +323,51 @@ async function choosePublicDownloadDir(publicDir: string): Promise<string | null
   }
 }
 
+/**
+ * Android：把最近一次接收的内容导出到公共位置。
+ *
+ * - `downloads`：Android 11+ 走 MediaStore（无需权限），Android 9- 走旧版直写（需 WRITE 权限）；
+ * - `tree`：SAF 自选文件夹（全版本可用，一次授权持久生效）。
+ */
+export async function exportReceivedTo(target: "downloads" | "tree"): Promise<void> {
+  try {
+    const src = await api.latestReceivedDir();
+    if (!src) {
+      toast(t("toast.exportEmpty"));
+      return;
+    }
+    if (target === "tree") {
+      const picked = await api.androidPickReceiveTree();
+      if (!picked?.uri) return;
+      toast(t("toast.exporting"));
+      const res = await api.androidExportReceived(src, "tree", picked.uri);
+      toast(t("toast.exportDone", { files: String(res.files), dest: res.dest }));
+      return;
+    }
+    const access = await api.androidAllFilesAccess();
+    if (access.legacy) {
+      if (!access.granted) {
+        await api.androidRequestAllFilesAccess();
+        toast(t("toast.allFilesNeed"));
+        return;
+      }
+      toast(t("toast.exporting"));
+      const res = await api.androidExportReceived(src, "legacy");
+      toast(t("toast.exportDone", { files: String(res.files), dest: res.dest }));
+      return;
+    }
+    if (access.supported) {
+      toast(t("toast.exporting"));
+      const res = await api.androidExportReceived(src, "downloads");
+      toast(t("toast.exportDone", { files: String(res.files), dest: res.dest }));
+      return;
+    }
+    toast(t("toast.dirUnsupported"));
+  } catch (err) {
+    toast(t("toast.exportFailed", { message: String(err) }));
+  }
+}
+
 export function tick(): void {
   notify();
 }

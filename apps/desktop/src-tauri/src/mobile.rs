@@ -323,6 +323,57 @@ pub async fn android_request_all_files_access(_app: tauri::AppHandle) -> Result<
     Ok(())
 }
 
+/// 用 SAF 选择“保存到”的目标文件夹（持久化授权）。
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub async fn android_pick_receive_tree(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
+    use tauri::Manager as _;
+    let handle = app.state::<NativeBridge>().inner().handle.clone();
+    handle
+        .run_mobile_plugin_async::<serde_json::Value>("pickReceiveTree", ())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+pub async fn android_pick_receive_tree(_app: tauri::AppHandle) -> Result<serde_json::Value, String> {
+    Err("仅 Android 支持选择导出文件夹".into())
+}
+
+/// 把已接收的目录导出到「下载」（MediaStore / 旧版直接路径）或 SAF 自选文件夹。
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub async fn android_export_received(
+    app: tauri::AppHandle,
+    src: String,
+    mode: String,
+    tree_uri: Option<String>,
+) -> Result<serde_json::Value, String> {
+    use tauri::Manager as _;
+    let handle = app.state::<NativeBridge>().inner().handle.clone();
+    let args = serde_json::json!({
+        "src": src,
+        "mode": mode,
+        "treeUri": tree_uri,
+    });
+    handle
+        .run_mobile_plugin_async::<serde_json::Value>("exportReceived", args)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+pub async fn android_export_received(
+    _app: tauri::AppHandle,
+    _src: String,
+    _mode: String,
+    _tree_uri: Option<String>,
+) -> Result<serde_json::Value, String> {
+    Err("仅 Android 支持导出".into())
+}
+
 /// 公共下载目录（/storage/emulated/0/Download/LanPipe）。
 #[cfg(target_os = "android")]
 #[tauri::command]

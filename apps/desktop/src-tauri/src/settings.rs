@@ -358,6 +358,30 @@ pub fn default_download_dir_path(app: AppHandle) -> Result<String, String> {
     default_download_dir(&app)
 }
 
+/// 下载目录里最近一次接收的根目录（用于 Android「保存到下载」）。
+#[tauri::command]
+pub fn latest_received_dir(app: AppHandle) -> Result<Option<String>, String> {
+    let cfg = snapshot(&app)?;
+    let root = PathBuf::from(&cfg.download_dir);
+    let entries = match fs::read_dir(&root) {
+        Ok(v) => v,
+        Err(_) => return Ok(None),
+    };
+    let mut best: Option<(std::time::SystemTime, PathBuf)> = None;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else { continue };
+        let mtime = meta.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+        if best.as_ref().map(|(t, _)| mtime > *t).unwrap_or(true) {
+            best = Some((mtime, path));
+        }
+    }
+    Ok(best.map(|(_, p)| p.to_string_lossy().into_owned()))
+}
+
 #[tauri::command]
 pub fn summarize_paths(paths: Vec<String>) -> Result<StagedSummary, String> {
     let mut summary = StagedSummary { files: 0, bytes: 0 };

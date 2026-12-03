@@ -2,7 +2,7 @@ import { getState, subscribe } from "../state/store";
 import { clear, el, icons, svgIcon, withFocusPreserved } from "../ui/dom";
 import { t } from "../i18n";
 import { fmtBytes, fmtSpeed, fmtTime } from "../ui/format";
-import { chooseDownloadDir, revealPath, saveSettings, toast } from "../actions";
+import { chooseDownloadDir, exportReceivedTo, revealPath, saveSettings, toast } from "../actions";
 import type { Route } from "../layout/shell";
 import { isAndroid } from "../platform";
 import { actionSheet } from "../ui/sheet";
@@ -123,6 +123,28 @@ function build(navigate: (route: Route) => void): HTMLElement {
       },
       isAndroid ? t("receive.openFolderAndroid") : t("receive.open"),
     ),
+    ...(isAndroid
+      ? [
+          el(
+            "button",
+            {
+              class: "btn ghost small",
+              type: "button",
+              onclick: () => void exportReceivedTo("downloads"),
+            },
+            t("receive.saveToDownloads"),
+          ),
+          el(
+            "button",
+            {
+              class: "btn ghost small",
+              type: "button",
+              onclick: () => void exportReceivedTo("tree"),
+            },
+            t("receive.saveToFolder"),
+          ),
+        ]
+      : []),
   );
 
   const receives = state.history.filter((h) => h.direction === "receive").slice(0, 5);

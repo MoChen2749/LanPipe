@@ -447,6 +447,8 @@
 
 
   <string key="receive.open">打开</string>
+  <string key="receive.saveToDownloads">保存到下载</string>
+  <string key="receive.saveToFolder">保存到文件夹…</string>
 
 
 
@@ -792,6 +794,10 @@
 
 
   <string key="toast.dirOk">目录可用</string>
+  <string key="toast.exportEmpty">还没有可保存的接收内容</string>
+  <string key="toast.exporting">正在保存…</string>
+  <string key="toast.exportDone">已保存 {files} 个文件到 {dest}</string>
+  <string key="toast.exportFailed">保存失败：{message}</string>
 
 
 

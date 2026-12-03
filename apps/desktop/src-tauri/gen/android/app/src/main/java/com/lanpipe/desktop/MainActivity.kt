@@ -91,6 +91,7 @@ class MainActivity : TauriActivity() {
         watchWifiNetwork()
         refreshLocalNetworkPermission()
         requestLocalNetworkPermissionIfNeeded()
+        requestReadStorageIfNeeded()
 
         // 冷启动由系统分享拉起时，先把文件拷进缓存，等前端取走。
         handleShareIntent(intent)
@@ -269,6 +270,22 @@ class MainActivity : TauriActivity() {
             PackageManager.PERMISSION_GRANTED
         localNetworkPermission = if (granted == true) "granted" else "denied"
         Log.i(TAG, "ACCESS_LOCAL_NETWORK=$localNetworkPermission sdk=${Build.VERSION.SDK_INT}")
+    }
+
+    /**
+     * Android 12 及以下需要一个「读文件」运行时权限，选择文件/读取用户目录里的内容才不会被
+     * 系统或厂商 ROM 直接拒绝。Android 13+ 由 SAF 选择器按需授权，无需该权限。
+     */
+    private fun requestReadStorageIfNeeded() {
+        if (Build.VERSION.SDK_INT > Build.VERSION_CODES.S_V2) return
+        val perm = "android.permission.READ_EXTERNAL_STORAGE"
+        if (ContextCompat.checkSelfPermission(this, perm) == PackageManager.PERMISSION_GRANTED) return
+        try {
+            requestPermissions(arrayOf(perm), 0x4C51)
+            Log.i(TAG, "READ_EXTERNAL_STORAGE requested sdk=${Build.VERSION.SDK_INT}")
+        } catch (err: Throwable) {
+            Log.w(TAG, "READ_EXTERNAL_STORAGE request failed: $err")
+        }
     }
 
     private fun requestLocalNetworkPermissionIfNeeded() {

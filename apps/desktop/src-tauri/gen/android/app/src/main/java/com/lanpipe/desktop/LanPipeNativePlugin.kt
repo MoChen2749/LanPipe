@@ -1,11 +1,13 @@
 package com.lanpipe.desktop
 
 import android.app.Activity
+import android.content.ContentValues
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.DocumentsContract
+import android.provider.MediaStore
 import android.provider.Settings
 import android.provider.OpenableColumns
 import android.util.Log
@@ -374,6 +376,212 @@ class LanPipeNativePlugin(private val appActivity: Activity) : Plugin(appActivit
         invoke.resolve(pathsPayload(paths))
     }
 
+    // ------------------------------------------------------------------
+    // 导出到用户目录：下载（MediaStore / 旧版直接路径）与 SAF 自选目录
+    // ------------------------------------------------------------------
+
+    private fun treePrefs() = appActivity.getSharedPreferences("lanpipe", Activity.MODE_PRIVATE)
+
+    /** 使用 SAF 选择接收导出的目标文件夹，并持久化授权。 */
+    @Command
+    fun pickReceiveTree(invoke: Invoke) {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+            )
+        }
+        Log.i(TAG, "pickReceiveTree: launching ACTION_OPEN_DOCUMENT_TREE")
+        startActivityForResult(invoke, intent, "pickReceiveTreeResult")
+    }
+
+    @ActivityCallback
+    fun pickReceiveTreeResult(invoke: Invoke, result: ActivityResult) {
+        val uri = result.data?.data
+        if (result.resultCode != Activity.RESULT_OK || uri == null) {
+            Log.i(TAG, "pickReceiveTree: cancelled")
+            invoke.resolve(JSObject().apply { put("uri", "") })
+            return
+        }
+        try {
+            appActivity.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "pickReceiveTree: persist failed", e)
+        }
+        treePrefs().edit().putString("receive_tree_uri", uri.toString()).apply()
+        invoke.resolve(JSObject().apply { put("uri", uri.toString()) })
+    }
+
+    /** 导出已接收的目录：mode = downloads（公共下载）| legacy（旧版直接路径）| tree（SAF 目录）。 */
+    @Command
+    fun exportReceived(invoke: Invoke) {
+        val args = invoke.getArgs()
+        val src = args.getString("src", null)
+        val mode = args.getString("mode", "downloads") ?: "downloads"
+        val treeUri = args.getString("treeUri", null)
+            ?: treePrefs().getString("receive_tree_uri", null)
+        if (src.isNullOrBlank()) {
+            invoke.reject("exportReceived: src is required")
+            return
+        }
+        val root = File(src)
+        if (!root.isDirectory) {
+            invoke.reject("exportReceived: source directory not found")
+            return
+        }
+        Thread {
+            try {
+                val counter = Counter()
+                val destLabel = when (mode) {
+                    "tree" -> {
+                        val uriStr = treeUri ?: throw IllegalStateException("尚未选择目标文件夹")
+                        copyTreeToTree(root, Uri.parse(uriStr), counter)
+                        "所选文件夹"
+                    }
+                    "legacy" -> copyTreeToLegacy(root, counter).absolutePath
+                    else -> {
+                        copyTreeToMediaStore(root, counter)
+                        "Download/LanPipe"
+                    }
+                }
+                val result = JSObject().apply {
+                    put("files", counter.files)
+                    put("bytes", counter.bytes)
+                    put("dest", destLabel)
+                }
+                appActivity.runOnUiThread { invoke.resolve(result) }
+            } catch (e: Exception) {
+                Log.w(TAG, "exportReceived failed", e)
+                appActivity.runOnUiThread { invoke.reject(e.message ?: "导出失败") }
+            }
+        }.start()
+    }
+
+    private class Counter {
+        var files = 0
+        var bytes = 0L
+    }
+
+    private fun copyStream(input: java.io.InputStream, output: java.io.OutputStream): Long {
+        val buf = ByteArray(256 * 1024)
+        var total = 0L
+        while (true) {
+            val n = input.read(buf)
+            if (n <= 0) break
+            output.write(buf, 0, n)
+            total += n
+        }
+        return total
+    }
+
+    private fun mimeOf(name: String): String {
+        val ext = name.substringAfterLast('.', "").lowercase()
+        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
+    }
+
+    /** 递归写入 MediaStore 的「下载」集合（Android 10+ 无需任何权限）。 */
+    private fun copyTreeToMediaStore(root: File, counter: Counter) {
+        val baseName = root.name.ifBlank { "LanPipe" }
+        fun walk(dir: File, rel: String) {
+            for (child in dir.listFiles() ?: return) {
+                if (child.isDirectory) {
+                    walk(child, if (rel.isEmpty()) child.name else "$rel/${child.name}")
+                    continue
+                }
+                val relativePath = buildString {
+                    append("Download/LanPipe/")
+                    append(baseName)
+                    if (rel.isNotEmpty()) { append('/'); append(rel) }
+                }
+                val values = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, child.name)
+                    put(MediaStore.Downloads.MIME_TYPE, mimeOf(child.name))
+                    put(MediaStore.Downloads.RELATIVE_PATH, relativePath)
+                    put(MediaStore.Downloads.IS_PENDING, 1)
+                }
+                val resolver = appActivity.contentResolver
+                val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: throw IOException("无法创建下载项目：${child.name}")
+                try {
+                    child.inputStream().use { input ->
+                        resolver.openOutputStream(uri)?.use { output ->
+                            counter.bytes += copyStream(input, output)
+                        } ?: throw IOException("无法写入：${child.name}")
+                    }
+                    val done = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
+                    resolver.update(uri, done, null, null)
+                    counter.files++
+                } catch (e: Exception) {
+                    runCatching { resolver.delete(uri, null, null) }
+                    throw e
+                }
+            }
+        }
+        walk(root, "")
+    }
+
+    /** Android 9 及以下：旧版权限 + 直接路径写入 Download/LanPipe。 */
+    private fun copyTreeToLegacy(root: File, counter: Counter): File {
+        val destRoot = File(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+            "LanPipe/${root.name.ifBlank { "LanPipe" }}"
+        )
+        fun walk(dir: File, out: File) {
+            out.mkdirs()
+            for (child in dir.listFiles() ?: return) {
+                val target = File(out, child.name)
+                if (child.isDirectory) {
+                    walk(child, target)
+                } else {
+                    child.inputStream().use { input ->
+                        FileOutputStream(target).use { output ->
+                            counter.bytes += copyStream(input, output)
+                        }
+                    }
+                    counter.files++
+                }
+            }
+        }
+        walk(root, destRoot)
+        return destRoot
+    }
+
+    /** 任意版本：通过 SAF 目录树写入用户所选文件夹。 */
+    private fun copyTreeToTree(root: File, treeUri: Uri, counter: Counter) {
+        val resolver = appActivity.contentResolver
+        val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
+        val rootDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocId)
+        val baseName = root.name.ifBlank { "LanPipe" }
+        val targetDirUri = DocumentsContract.createDocument(
+            resolver, rootDocUri, DocumentsContract.Document.MIME_TYPE_DIR, baseName
+        ) ?: throw IOException("无法创建目录：$baseName")
+        fun walk(dir: File, parentDocUri: Uri) {
+            for (child in dir.listFiles() ?: return) {
+                if (child.isDirectory) {
+                    val subUri = DocumentsContract.createDocument(
+                        resolver, parentDocUri, DocumentsContract.Document.MIME_TYPE_DIR, child.name
+                    ) ?: throw IOException("无法创建目录：${child.name}")
+                    walk(child, subUri)
+                    continue
+                }
+                val docUri = DocumentsContract.createDocument(
+                    resolver, parentDocUri, mimeOf(child.name), child.name
+                ) ?: throw IOException("无法创建文件：${child.name}")
+                child.inputStream().use { input ->
+                    resolver.openOutputStream(docUri)?.use { output ->
+                        counter.bytes += copyStream(input, output)
+                    } ?: throw IOException("无法写入：${child.name}")
+                }
+                counter.files++
+            }
+        }
+        walk(root, targetDirUri)
+    }
     // ------------------------------------------------------------------
     // 工具方法
     // ------------------------------------------------------------------

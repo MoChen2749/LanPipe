@@ -972,3 +972,22 @@ ot_required），诊断页新增「本地网络权限」行：已授予 / 未授
 - API 29（Android 10）：分区存储禁止直接路径写公共目录，`requestLegacyExternalStorage` 在 `targetSdk=37` 下被忽略；正确做法是 `MediaStore.Downloads` 插入（无需权限）或 SAF 目录树。
 - API ≥ 30：可用「所有文件访问」直接路径写，或用 `MediaStore` / SAF。
 - 计划：接收仍写应用专属目录，传输结束后提供「保存到」导出——下载目录走 MediaStore（29+）或直接路径（≤28），自选文件夹走 SAF `ACTION_OPEN_DOCUMENT_TREE` 持久化授权。
+
+### 16.25 Android「保存到下载」导出与读取权限（2026-12-03）
+
+**需求**
+- Android 10 无法直接写公共下载目录，Android 9 及以下需要旧版写权限；用户还反馈「用户存储目录里有要发的文件，但应用里啥都看不到，没有读取权限」。
+
+**实现（接收仍写应用专属目录，导出按需触发）**
+- 原生 `LanPipeNativePlugin`：
+  - `pickReceiveTree` / `pickReceiveTreeResult`：`ACTION_OPEN_DOCUMENT_TREE` 选择导出文件夹，`takePersistableUriPermission` 持久化，uri 存 SharedPreferences（`lanpipe` / `receive_tree_uri`）。
+  - `exportReceived(src, mode, treeUri)`：后台线程复制整棵目录，返回 `{files, bytes, dest}`；三种模式：
+    - `downloads`：`MediaStore.Downloads` + `RELATIVE_PATH=Download/LanPipe/<目录>`，`IS_PENDING` 1→0（Android 10+ 无需权限）；
+    - `legacy`：API ≤28 申请 `WRITE_EXTERNAL_STORAGE` 后直接写 `Download/LanPipe`；
+    - `tree`：`DocumentsContract` 在 SAF 树里递归建目录/写文件。
+- Rust：`mobile::android_pick_receive_tree`、`mobile::android_export_received`（桌面端返回「仅 Android 支持」）、`settings::latest_received_dir`（下载目录下 mtime 最新的子目录）。
+- 前端：接收页「保存到下载」「保存到文件夹…」两个按钮 → `actions.exportReceivedTo("downloads" | "tree")`；无内容时提示「还没有可保存的接收内容」，导出中/完成/失败都有 toast，`tree` 模式取消选择则静默返回。
+- 读取权限：`MainActivity.requestReadStorageIfNeeded()` 在 Android 12 及以下申请 `READ_EXTERNAL_STORAGE`（清单已带 `maxSdkVersion=32`），让文件管理器/媒体库里的文件对选择流程可见；Android 13+ 由 SAF 按需授权。
+
+**说明**
+- 应用专属目录仍然是默认接收位置（无需任何权限）；「保存到下载」只是把已接收的内容再导出到公共位置，避免传输过程中因权限/MediaStore 写入失败影响接收本身。

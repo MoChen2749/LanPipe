@@ -104,6 +104,17 @@ export const api = {
   androidPickFolder: () => invoke<string[]>("android_pick_folder"),
   /** 默认接收目录（Android 为应用专属目录）。 */
   defaultDownloadDir: () => invoke<string>("default_download_dir_path"),
+  /** 下载目录里最近一次接收的根目录（没有则为 null）。 */
+  latestReceivedDir: () => invoke<string | null>("latest_received_dir"),
+  /** Android：用 SAF 选择「保存到」的文件夹，返回持久化的 tree uri。 */
+  androidPickReceiveTree: () => invoke<{ uri: string }>("android_pick_receive_tree"),
+  /** Android：把已接收目录导出到下载（MediaStore/旧版路径）或 SAF 文件夹。 */
+  androidExportReceived: (src: string, mode: "downloads" | "legacy" | "tree", treeUri?: string | null) =>
+    invoke<{ files: number; bytes: number; dest: string }>("android_export_received", {
+      src,
+      mode,
+      treeUri: treeUri ?? null,
+    }),
   /** Android：是否持有「所有文件访问」权限（公共下载目录需要）。 */
   /** Android 存储能力：granted=已授权，supported=系统是否支持（Android 11+）。 */
   androidAllFilesAccess: () =>
