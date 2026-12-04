@@ -1179,7 +1179,7 @@ ot_required），诊断页新增「本地网络权限」行：已授予 / 未授
 - `clean` 会删除 `target\`、`dist*\`、`gen\android` 构建目录与 `artifacts\` 内容，执行前确认没有并行的 cargo/tauri/gradle 构建（本次曾导致他人 release 构建失败，已确认并重跑）。
 - 前端必须先构建（`frontendDist = ../../../dist`）；所有命令默认构建前端，只有显式 `-SkipFrontend` 才复用现有 `dist\`。
 
-### 16.32 推送前检查与定时清理（2026-12-04）
+### 16.32 推送前检查与 AI/贡献者清理约定（2026-12-04，2026-12-05 修订）
 
 **推送前检查（pre-push 钩子）**
 - 新增 `.githooks/pre-push`：调用 `tools/clean-check.ps1`，发现未被 `.gitignore` 覆盖的临时/缓存文件（`*.log`、`*.bak`、`docs` 下 `_*.png`、`node_modules/.vite` 等）时以非零退出、阻止推送。

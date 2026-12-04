@@ -341,7 +341,6 @@ Windows 上若 `cargo test` 报 MSVC `D8050`（编译 ring 时无法写入调试
 - 构建调试：只想重新打包而不重建前端时加 `-SkipFrontend`；单独构建某个平台用 `build.bat <命令>`；结束时会打印每个产物的大小与 SHA256。
 - 首次 MSI 打包会自动下载 WiX 到 `%LOCALAPPDATA%\tauri`，cargo 需在 PATH 中（`%USERPROFILE%\.cargo\bin`）。
 - 发布：`build.bat msi` 已内置签名与 `latest.json` 生成；CI 发布流程通过 `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` 提供密钥。
-- 清理临时文件与构建缓存：见 §10.7；`build.bat clean` 会清空 `artifacts\` 与 `target\` 等大目录，执行前先确认没有 cargo/tauri 构建在进行。
 
 ### 10.4 持续集成
 
@@ -360,18 +359,6 @@ Windows 上若 `cargo test` 报 MSVC `D8050`（编译 ring 时无法写入调试
 - 设置项集中在 `apps/desktop/src-tauri/src/settings.rs`，不散落在命令层。
 - 文案统一走 `t()`，资源位于 `public/i18n/zh-CN.xml`；新增 key 后运行 `node tools/check-i18n.mjs`。
 - 生产构建必须启用 `custom-protocol` feature。
-
-### 10.7 清理临时文件与构建缓存
-
-- 提交前检查：`powershell -ExecutionPolicy Bypass -File tools\clean-check.ps1`，发现未被 `.gitignore` 覆盖的临时/缓存文件时会列出并非零退出。
-- 只演练：`powershell -ExecutionPolicy Bypass -File tools\clean.ps1 -DryRun`（默认轻量缓存；加 `-All` 可查看全部构建缓存的删除范围）。
-- 默认只清轻量构建缓存（Vite 缓存、`tools\__pycache__`、`gen\schemas`），不动 `target\`；清理全部构建缓存（`target\`、`dist\`、Android 构建状态等）用 `-All`，执行前先确认没有 `cargo` / `tauri` 构建在进行。
-- 清理临时残留用 `-Stale`：根目录 `*.log`、未被跟踪的 `*.bak` / `*.orig`、docs 下临时图（`_*.png`）、空标题目录；正式截图（`docs/screenshots`、`docs/ui`）不受影响。
-- 清空 `artifacts\` 下的打包产物用 `-Artifacts`（保留目录本身）。
-- 脚本不会删除 `.git`、源码、锁文件、`.keys\`，也不会删除 `artifacts\` 目录本身；命令细节见 [CONTRIBUTING.md](CONTRIBUTING.md) 的「清理」一节。
-- 推送前自动检查：仓库自带 `.githooks\pre-push`，启用一次 `git config core.hooksPath .githooks` 后，`git push` 会先跑 `clean-check.ps1`，工作区有应清理/应忽略的文件时阻止推送。
-- 提交/推送约定（人类与 AI 一致）：每次提交、推送前先跑 `clean-check.ps1`（`pre-push` 钩子会自动再跑一次）；任务结束前用 `clean.ps1 -Stale` 清掉临时残留。本项目不注册系统计划任务，清理由贡献者/AI 在流程中主动执行。
-- 产物与缓存不入库：`artifacts\`（安装包/APK/二进制）、`target\`、`dist\`、`dist-bin\`、`dist-linux\` 均在 `.gitignore` 内，只保留源码与文档。
 
 ## 11. 许可证
 
