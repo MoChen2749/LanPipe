@@ -322,6 +322,8 @@ pub fn run() {
             net::local_info,
             net::restart_net,
             net::start_send,
+            net::stop_send,
+            net::stop_receive,
             reveal_path,
             backdrop_info,
             backdrop_apply,

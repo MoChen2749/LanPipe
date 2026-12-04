@@ -22,7 +22,10 @@ pub(crate) fn log(msg: &str) {
 }
 
 pub use discovery::{start_discovery, DiscoveryDiag, DiscoveryEvent, DiscoveryHandle, PeerInfo};
-pub use transfer::{send_paths, start_receiver, ReceiverHandle, TransferEvent};
+pub use transfer::{
+    send_paths, send_paths_cancellable, start_receiver, CancelHandle, ReceiverHandle,
+    TransferEvent, TRANSFER_CANCELLED,
+};
 
 /// 公告周期（毫秒）。
 pub const ANNOUNCE_INTERVAL_MS: u64 = discovery::ANNOUNCE_INTERVAL_MS;

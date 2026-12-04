@@ -10,6 +10,7 @@ import {
   setSettings,
   setStaged,
   setTransfer,
+  type StagedEntrySize,
 } from "./state/store";
 import { t } from "./i18n";
 import { isAndroid } from "./platform";
@@ -78,7 +79,19 @@ export async function stagePaths(paths: string[]): Promise<void> {
   const merged = [...new Set([...getState().staged, ...incoming])];
   try {
     const summary = await api.summarizePaths(merged);
-    setStaged(merged, summary);
+    // 每个顶层条目单独统计：逐文件进度需要「该条目总字节数」作分母
+    const detail: Record<string, StagedEntrySize> = {};
+    await Promise.all(
+      merged.map(async (path) => {
+        try {
+          const own = await api.summarizePaths([path]);
+          detail[path] = { files: own.files, bytes: own.bytes };
+        } catch {
+          /* 统计失败时退回整体汇总 */
+        }
+      }),
+    );
+    setStaged(merged, summary, detail);
   } catch (err) {
     toast(String(err));
   }
@@ -94,7 +107,9 @@ export function removeStaged(path: string): void {
     setStaged([], null);
     return;
   }
-  void api.summarizePaths(next).then((summary) => setStaged(next, summary));
+  const detail = { ...getState().stagedDetail };
+  delete detail[path];
+  void api.summarizePaths(next).then((summary) => setStaged(next, summary, detail));
 }
 
 export async function pickFiles(): Promise<void> {
@@ -159,6 +174,7 @@ export async function sendTo(peer: PeerView): Promise<void> {
     updatedAt: Date.now(),
     speed: 0,
     state: "active",
+    files: {},
   });
   toast(t("toast.sendStarted"));
 }
@@ -188,6 +204,7 @@ export async function sendToAddr(addr: string): Promise<void> {
     updatedAt: Date.now(),
     speed: 0,
     state: "active",
+    files: {},
   });
   toast(t("toast.sendStarted"));
 }

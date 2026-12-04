@@ -1,12 +1,13 @@
 import { getState, subscribe } from "../state/store";
 import { clear, el, icons, svgIcon, withFocusPreserved } from "../ui/dom";
 import { t } from "../i18n";
-import { fmtBytes, fmtSpeed, fmtTime } from "../ui/format";
+import { fmtBytes, percentOf } from "../ui/format";
 import { chooseDownloadDir, exportReceivedTo, revealPath, saveSettings, toast } from "../actions";
 import type { Route } from "../layout/shell";
 import { isAndroid } from "../platform";
 import { actionSheet } from "../ui/sheet";
 import { invoke } from "@tauri-apps/api/core";
+import { idleCard, transferCard } from "./receive-current";
 
 export function mountReceive(container: HTMLElement, navigate: (route: Route) => void): () => void {
   const render = () =>
@@ -194,69 +195,6 @@ async function openWithAndroid(path: string, mode: "folder" | "view"): Promise<v
   } catch {
     toast(t("android.openFailed"));
   }
-}
-
-function percentOf(done: number, total: number): number {
-  if (total <= 0) return 0;
-  return Math.min(100, Math.round((done / total) * 100));
-}
-
-function transferCard(tr: NonNullable<ReturnType<typeof getState>["transfer"]>): HTMLElement {
-  const percent =
-    tr.filesTotal > 0 ? percentOf(tr.filesDone, tr.filesTotal) : percentOf(tr.bytesDone, tr.bytesTotal);
-  const title =
-    tr.state === "done"
-      ? t("status.done")
-      : tr.state === "failed"
-        ? t("status.failed")
-        : t("status.receiving");
-  return el(
-    "section",
-    { class: "card" },
-    el(
-      "div",
-      { class: "card-head" },
-      el("span", { class: "card-title", text: title }),
-      el("span", { class: "spacer" }),
-      el("span", {
-        class: "muted",
-        text: t("receive.current.from", { name: tr.peerName || t("common.unknown") }),
-      }),
-    ),
-    el(
-      "div",
-      { class: "progress" },
-      el("div", { class: "bar", style: `width:${percent}%` }),
-    ),
-    el(
-      "div",
-      { class: "progress-meta" },
-      el("span", { text: `${percent}%` }),
-      el("span", {
-        text: t("receive.current.files", {
-          done: String(tr.filesDone),
-          total: String(tr.filesTotal),
-        }),
-      }),
-      el("span", { text: t("receive.current.bytes", { done: fmtBytes(tr.bytesDone), total: fmtBytes(tr.bytesTotal) }) }),
-      tr.state === "active"
-        ? el("span", { text: t("receive.current.speed", { speed: fmtSpeed(tr.speed), eta: fmtTime(0) }) })
-        : null,
-    ),
-    tr.message ? el("p", { class: "hint error", text: tr.message }) : null,
-  );
-}
-
-function idleCard(): HTMLElement {
-  return el(
-    "section",
-    { class: "card idle-card" },
-    svgIcon(icons.receive, 22),
-    el("div", { class: "grow" },
-      el("div", { class: "title", text: t("receive.idle") }),
-      el("div", { class: "hint", text: t("receive.idleHint") }),
-    ),
-  );
 }
 
 function historyRow(entry: {

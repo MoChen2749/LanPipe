@@ -1,21 +1,19 @@
-import { getState, subscribe, type StagedSummary } from "../state/store";
+import { getState, subscribe } from "../state/store";
 import { clear, el, icons, svgIcon, withFocusPreserved } from "../ui/dom";
 import { t } from "../i18n";
 import { isAndroid } from "../platform";
 import { actionSheet } from "../ui/sheet";
 import { longPress } from "../ui/touch";
-import { baseName, fmtBytes, fmtCount } from "../ui/format";
 import {
-  clearStaged,
   pickFiles,
   pickFolder,
   refreshPeersNow,
-  removeStaged,
   scanOctet,
   sendTo,
   sendToAddr,
   toast,
 } from "../actions";
+import { buildStagedCard } from "./send-staged";
 
 let ipHint = "";
 let ipDraft = "";
@@ -37,9 +35,6 @@ export function mountSend(container: HTMLElement): () => void {
 
 function build(): HTMLElement {
   const state = getState();
-  const staged = state.staged;
-  const summary = state.stagedSummary;
-  const hasStaged = staged.length > 0;
 
   const head = el(
     "div",
@@ -89,60 +84,7 @@ function build(): HTMLElement {
         ),
       );
 
-  const stagedCard = el(
-    "section",
-    { class: "card staged-card" },
-    el(
-      "div",
-      { class: "card-head" },
-      el("span", {
-        class: "card-title",
-        text: hasStaged
-          ? t("send.staged.title", {
-              count: staged.length,
-              size: fmtBytes(summary?.bytes ?? 0),
-            })
-          : t("send.empty"),
-      }),
-      el("span", { class: "spacer" }),
-      hasStaged
-        ? el(
-            "button",
-            { class: "btn ghost small", type: "button", onclick: () => clearStaged() },
-            t("send.clear"),
-          )
-        : null,
-    ),
-    hasStaged
-      ? el(
-          "div",
-          { class: "list staged-list" },
-          ...staged.map((path) => stagedRow(path, summary)),
-        )
-      : el("div", { class: "empty", text: t("send.staged.empty") }),
-    el(
-      "div",
-      { class: "primary-row" },
-      el(
-        "button",
-        {
-          class: "btn primary",
-          type: "button",
-          disabled: !hasStaged,
-          onclick: () => {
-            const peers = getState().peers;
-            if (peers.length === 1) void sendTo(peers[0]);
-            else {
-              const panel = document.getElementById("devices-card");
-              panel?.scrollIntoView({ behavior: "smooth", block: "center" });
-            }
-          },
-        },
-        t("send.primary"),
-      ),
-      el("span", { class: "hint", text: t("send.primaryHint") }),
-    ),
-  );
+  const stagedCard = buildStagedCard();
 
   // 刷新按钮：点击后置灰、图标旋转，最多等 2.6s 收集公告后恢复。
   const refreshIcon = el("span", { class: "btn-icon" }, svgIcon(icons.refresh, 14));
@@ -275,43 +217,6 @@ function build(): HTMLElement {
 
   const sideCol = el("div", { class: "device-panel" }, deviceCard, directCard);
   return el("div", { class: "send-grid" }, head, dropzone, stagedCard, sideCol);
-}
-
-function stagedRow(path: string, summary: StagedSummary | null): HTMLElement {
-  const row = el(
-    "div",
-    { class: "list-row" },
-    svgIcon(icons.folder, 18),
-    el(
-      "div",
-      { class: "grow" },
-      el("div", { class: "name", text: baseName(path) }),
-      el("div", {
-        class: "meta",
-        title: path,
-        text: summary ? `${fmtCount(summary.files, "文件")} · ${fmtBytes(summary.bytes)}` : path,
-      }),
-    ),
-    el(
-      "button",
-      {
-        class: "btn ghost small",
-        type: "button",
-        onclick: () => removeStaged(path),
-      },
-      t("send.remove"),
-    ),
-  );
-  // Android：长按条目弹出移除/清空面板（触摸端按钮更小、易误触）
-  if (isAndroid) {
-    longPress(row, () =>
-      actionSheet(null, [
-        { label: t("sheet.remove"), danger: true, onSelect: () => removeStaged(path) },
-        { label: t("sheet.clearAll"), onSelect: () => clearStaged() },
-      ]),
-    );
-  }
-  return row;
 }
 
 function deviceRow(peer: { name: string; addr: string; shortId: string; id: string }): HTMLElement {

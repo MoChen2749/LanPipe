@@ -992,7 +992,7 @@ ot_required），诊断页新增「本地网络权限」行：已授予 / 未授
 **说明**
 - 应用专属目录仍然是默认接收位置（无需任何权限）；「保存到下载」只是把已接收的内容再导出到公共位置，避免传输过程中因权限/MediaStore 写入失败影响接收本身。
 
-### 16.25 传输时界面闪烁：入场动画重复触发（2026-12-03）
+### 16.26 传输时界面闪烁：入场动画重复触发（2026-12-03）
 
 **现象**
 - 传输文件时双端界面持续闪烁刷新，像整页在反复重绘。
@@ -1011,7 +1011,7 @@ ot_required），诊断页新增「本地网络权限」行：已授予 / 未授
 
 **附注**：本机 Windows 的默认 %TEMP%（C:\Users\ADMINI~1\AppData\Local\Temp\1）ACL 受限时，MSVC link.exe 会报 LNK1104: 无法打开文件 ...\lnk{...}.tmp；跑 cargo test/clippy 前把 TEMP/TMP 指到 	arget\tmp 即可（CI 不受影响）。
 
-### 16.26 接收目录不再套会话目录（2026-12-03）
+### 16.27 接收目录不再套会话目录（2026-12-03）
 
 **问题**
 - 接收完成后，用户设定的保存目录里总是多出一层 `LanPipe-<时间戳>/` 目录，文件都写在它下面。
@@ -1038,3 +1038,30 @@ ot_required），诊断页新增「本地网络权限」行：已授予 / 未授
 - 发送 `layout-single.txt` + `layout-dir/{a.txt,sub/b.txt}`：`SENT files=3 bytes=37`，落盘为
   `Downloads\LanPipe\layout-single.txt`、`Downloads\LanPipe\layout-dir\a.txt`、`Downloads\LanPipe\layout-dir\sub\b.txt`，**没有** `LanPipe-<时间戳>` 目录。
 - `<状态目录>\last-receive.json` = `{"files":["layout-dir/a.txt","layout-dir/sub/b.txt","layout-single.txt"],"root":"C:\\Users\\Administrator\\Downloads\\LanPipe"}`，内容与相对路径正确。
+
+### 16.28 停止发送/接收与逐文件进度（2026-12-04）
+
+**需求**：发送与接收都要有「停止」按钮；发送页进度条放到待发送区每个文件行的底部，直观看到每个文件传到哪。
+
+**位置设计**（Fluent 2 规范，按破坏性操作靠右、不与主操作竞争）
+- 「停止发送」放发送卡片头部右侧，与「清空」同一行，样式 `btn ghost small danger`；发送中隐藏「清空/移除」并禁用主按钮，避免重复操作。
+- 「停止接收」放接收卡片头部「来自 xxx」之后，同一行同一样式；停止后卡片标题变「已停止」，提示「已接收的文件保留；对方重新发送可断点续传」，不算失败。
+- 待发送每个条目在行底部加 2px 进度轨（Android 触摸端 3px），宽度 = 该文件已完成字节 / 该文件总字节；整体百分比仍显示在卡片标题（`正在发送 56% · 5598/10000 文件`）。
+
+**后端契约**（`crates/lanpipe-net/src/transfer.rs`）
+- `CancelHandle(Arc<AtomicBool>)`：`new/cancel/is_cancelled/same_as`；`TRANSFER_CANCELLED = "传输已取消"`。
+- `send_paths_cancellable(target, paths, streams, events, cancel)`；`send_paths` 保持不变、内部委托。
+- `ReceiverHandle::cancel_active()`：只取消当前会话，不中断监听与发现。
+- 新事件：`FileProgress { session_id, direction, path, done, size }`（同文件 ≥120ms 节流，完成必发 `done = size`）、`Cancelled { session_id, direction, files_done, bytes_done }`。
+- 取消语义：只发 `cancelled`、不发 `failed`；保留 `.lp-part` 与 journal，因此之后同一清单重发会续传；发送端收到的是连接被关闭（`os error 10054`）后转为 `TRANSFER_CANCELLED`。
+- Tauri 命令：`stop_send`、`stop_receive`（无活动时返回中文错误）；事件 JSON 增加 `kind: "fileProgress" | "cancelled"`。
+
+**前端实现**
+- `src/state/store.ts`：`TransferView.state` 增 `stopped`；`files: Record<string, FileProgress>` 累积逐文件进度；新增 `stagedDetail: Record<string, StagedEntrySize>`（暂存时按顶层条目统计 `{files, bytes}`，作为每行进度条分母——只用事件里的 size 会导致比例提前到 100%）。
+- `src/views/send-staged.ts`：`buildStagedCard()`、`aggregateProgress()`（把后端相对路径按顶层名归并，兼容 `(2)` 去重后缀）；`src/views/receive-current.ts`：接收卡片（active/done/failed/stopped）。
+- 停止按钮点击后先 toast「正在停止…」，后端确认后 `cancelled` 事件再 toast「已停止」，状态栏同步。
+
+**调试结论（重要）**
+- 取消必须在 **Offer 之后**（会话建立后）调用：发送端要先算完清单/哈希（1 万小文件约 4 秒）才发 Offer，提前点停止无效（日志表现为 `cancel_active: no active session` 早于 `recv: active session set`）。
+- 实测（10,000 × 1 KiB，CLI → 桌面 GUI）：发送中停止 → 接收端「已停止」、保留 2 个 `.lp-part`；再次发送同清单 → `SENT files=10000`、`.lp-part` 0，续传成功。
+- 发送端单方面停止时，接收端 `sessions` 表可能残留条目（不写盘、不影响后续传输）；不在控制连接结束时统一清理，否则会破坏 0 号流复用 Done 的握手。

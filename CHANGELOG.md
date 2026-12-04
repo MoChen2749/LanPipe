@@ -12,6 +12,8 @@
 
 ### 新增
 
+- 停止发送/接收：发送页与接收页卡片头新增「停止发送」「停止接收」（破坏性样式），停止后保留 `.lp-part` 与 journal、可断点续传；接收卡片显示「已停止」并提示对方重发可续传。
+- 逐文件进度：发送页待发送区每个条目行底显示 2px 进度条（Android 3px），实时反映该文件已传字节/总字节；新增 `fileProgress` 事件（同文件 ≥120ms 节流）。
 - Android 客户端：复用 Rust 传输核心与前端，Fluent 2 观感 + 底部 5 项导航；系统文件选择器（SAF）多选文件/目录后拷贝到缓存再发送；前台服务、通知权限、多播锁、edge-to-edge 与系统返回键适配。
 - 打包产物统一目录：`tools/package.ps1` 支持 `-Bundles msi,exe,linux,android,portable,all`，所有最终文件复制到仓库根目录 `artifacts/` 并按 `<应用>_<版本>_<平台>.<扩展名>` 固定命名；新增 `-Clean`；`release.yml` 同步使用 `artifacts/`。
 - 设备发现刷新按钮：点击后立即广播并进入「搜索中…」旋转态（2.6 s 超时），新增 `announce_now` 命令与 `refreshPeersNow()`。

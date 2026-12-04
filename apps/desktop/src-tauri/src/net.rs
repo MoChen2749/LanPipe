@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use lanpipe_net::{
-    send_paths, start_discovery, start_receiver, DiscoveryEvent, DiscoveryHandle, PeerInfo,
-    ReceiverHandle, TransferEvent,
+    send_paths_cancellable, start_discovery, start_receiver, CancelHandle, DiscoveryEvent,
+    DiscoveryHandle, PeerInfo, ReceiverHandle, TransferEvent, TRANSFER_CANCELLED,
 };
 use serde::Serialize;
 use serde_json::json;
@@ -16,6 +16,8 @@ use tauri::{AppHandle, Emitter, Manager};
 pub struct NetState {
     peers: Mutex<HashMap<String, PeerInfo>>,
     handles: Mutex<Option<NetHandles>>,
+    /// 当前发送的取消句柄：`start_send` 创建，发送任务结束时清空。
+    send_cancel: Mutex<Option<CancelHandle>>,
 }
 
 struct NetHandles {
@@ -182,6 +184,25 @@ fn transfer_json(ev: &TransferEvent) -> serde_json::Value {
         } => json!({
             "kind": "sent", "sessionId": session_id, "files": files,
             "bytes": bytes, "elapsedMs": elapsed_ms
+        }),
+        TransferEvent::FileProgress {
+            session_id,
+            direction,
+            path,
+            done,
+            size,
+        } => json!({
+            "kind": "fileProgress", "sessionId": session_id, "direction": direction,
+            "path": path, "done": done, "size": size
+        }),
+        TransferEvent::Cancelled {
+            session_id,
+            direction,
+            files_done,
+            bytes_done,
+        } => json!({
+            "kind": "cancelled", "sessionId": session_id, "direction": direction,
+            "filesDone": files_done, "bytesDone": bytes_done
         }),
         TransferEvent::Failed {
             session_id,
@@ -483,23 +504,71 @@ pub async fn start_send(
         }
     });
 
-    let error_tx = tx.clone();
+    let cancel = CancelHandle::new();
+    {
+        let state = app.state::<NetState>();
+        *state
+            .send_cancel
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(cancel.clone());
+    }
+
     let app_task = app.clone();
     tauri::async_runtime::spawn(async move {
         let files: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
-        if let Err(err) = send_paths(addr, files, stream_count, tx).await {
-            crate::log(&format!("send_paths failed: {err}"));
-            let _ = app_task.emit(
-                "transfer:event",
-                transfer_json(&TransferEvent::Failed {
-                    session_id: None,
-                    message: err,
-                }),
-            );
+        match send_paths_cancellable(addr, files, stream_count, tx, cancel.clone()).await {
+            Ok(()) => {}
+            // 取消已经由引擎上报 Cancelled 事件，这里不再补发 Failed。
+            Err(err) if err == TRANSFER_CANCELLED => {
+                crate::log("send_paths cancelled by user");
+            }
+            Err(err) => {
+                crate::log(&format!("send_paths failed: {err}"));
+                let _ = app_task.emit(
+                    "transfer:event",
+                    transfer_json(&TransferEvent::Failed {
+                        session_id: None,
+                        message: err,
+                    }),
+                );
+            }
         }
-        drop(error_tx);
+        // 只有槽里仍是自己时才清空，避免并发发送互相覆盖取消句柄。
+        let state = app_task.state::<NetState>();
+        let mut slot = state.send_cancel.lock().unwrap_or_else(|e| e.into_inner());
+        if slot.as_ref().is_some_and(|h| h.same_as(&cancel)) {
+            *slot = None;
+        }
     });
     Ok(addr_text)
+}
+
+/// 停止当前发送：只置取消标志，引擎会尽快收尾并上报 `cancelled` 事件。
+#[tauri::command]
+pub fn stop_send(app: AppHandle) -> Result<(), String> {
+    let state = app.state::<NetState>();
+    let slot = state.send_cancel.lock().unwrap_or_else(|e| e.into_inner());
+    match slot.as_ref() {
+        Some(cancel) => {
+            cancel.cancel();
+            Ok(())
+        }
+        None => Err("当前没有正在进行的发送".into()),
+    }
+}
+
+/// 停止当前接收：只取消正在受理的会话，监听与发现保持运行。
+#[tauri::command]
+pub fn stop_receive(app: AppHandle) -> Result<(), String> {
+    let state = app.state::<NetState>();
+    let handles = state.handles.lock().unwrap_or_else(|e| e.into_inner());
+    match handles.as_ref() {
+        Some(h) => {
+            h.receiver.cancel_active();
+            Ok(())
+        }
+        None => Err("当前没有正在进行的接收".into()),
+    }
 }
 
 /// 默认路由出口的本地 IPv4（不实际发包）。

@@ -50,6 +50,14 @@ export type TransferEvent =
     }
   | { kind: "fileReceived"; sessionId: string; path: string; size: number }
   | {
+      kind: "fileProgress";
+      sessionId: string;
+      direction: "send" | "receive";
+      path: string;
+      done: number;
+      size: number;
+    }
+  | {
       kind: "received";
       sessionId: string;
       files: number;
@@ -66,7 +74,14 @@ export type TransferEvent =
       bytesTotal: number;
     }
   | { kind: "sent"; sessionId: string; files: number; bytes: number; elapsedMs: number }
-  | { kind: "failed"; sessionId: string | null; message: string };
+  | { kind: "failed"; sessionId: string | null; message: string }
+  | {
+      kind: "cancelled";
+      sessionId: string;
+      direction: "send" | "receive";
+      filesDone: number;
+      bytesDone: number;
+    };
 
 export const api = {
   getSettings: () => invoke<AppConfig>("get_settings"),
@@ -93,6 +108,10 @@ export const api = {
   restartNet: () => invoke<void>("restart_net"),
   startSend: (target: string, paths: string[], streams?: number) =>
     invoke<string>("start_send", { target, paths, streams }),
+  /** 停止当前发送（后端回 cancelled 事件）。 */
+  stopSend: () => invoke<void>("stop_send"),
+  /** 停止当前接收（后端回 cancelled 事件）。 */
+  stopReceive: () => invoke<void>("stop_receive"),
   scanLastOctet: (octet: number, port?: number) =>
     invoke<PeerView[]>("scan_last_octet", { octet, port }),
   revealPath: (path: string) => invoke<void>("reveal_path", { path }),

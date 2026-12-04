@@ -9,7 +9,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::net::SocketAddr;
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -26,6 +26,34 @@ use tokio::sync::{mpsc, Mutex};
 use tokio::task::JoinHandle;
 use tokio::time;
 use xxhash_rust::xxh64::Xxh64;
+
+/// 传输取消句柄：克隆共享同一个标志，任一持有者 `cancel()` 后所有任务都能观察到。
+#[derive(Clone, Default)]
+pub struct CancelHandle(Arc<AtomicBool>);
+
+impl CancelHandle {
+    pub fn new() -> Self {
+        Self(Arc::new(AtomicBool::new(false)))
+    }
+
+    /// 请求取消；幂等，可重复调用。
+    pub fn cancel(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+
+    /// 是否与另一个句柄指向同一个取消标志（用于判断「当前活动传输是否还是自己」）。
+    pub fn same_as(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+/// 用户取消传输时发送端返回的错误文本。上层据此与真实失败区分：
+/// 取消已经通过 [`TransferEvent::Cancelled`] 上报，不应再补发 `Failed`。
+pub const TRANSFER_CANCELLED: &str = "传输已取消";
 
 /// 传输过程事件，UI 据此刷新设备列表与进度条。
 #[derive(Debug, Clone)]
@@ -68,6 +96,23 @@ pub enum TransferEvent {
         bytes: u64,
         elapsed_ms: u64,
     },
+    /// 单个文件的字节进度（按文件节流；完成时必发一次 `done == size`）。
+    FileProgress {
+        session_id: String,
+        /// "send" 或 "receive"。
+        direction: String,
+        path: String,
+        done: u64,
+        size: u64,
+    },
+    /// 用户取消：替代 Failed。已写入的 `.lp-part` 与 journal 保留，可断点续传。
+    Cancelled {
+        session_id: String,
+        /// "send" 或 "receive"。
+        direction: String,
+        files_done: u64,
+        bytes_done: u64,
+    },
     Failed {
         session_id: Option<String>,
         message: String,
@@ -107,6 +152,12 @@ struct Session {
     hashes: StdMutex<HashMap<u32, u64>>,
     /// 断点续传 journal（没有 manifest 摘要时为 None）。
     journal: Option<Arc<journal::JournalWriter>>,
+    /// 会话取消标志：`ReceiverHandle::cancel_active()` 会触发它。
+    cancel: CancelHandle,
+    /// 多连接可能同时观察到取消，保证 `Cancelled` 只上报一次。
+    cancelled_emitted: AtomicBool,
+    /// 逐文件进度节流：文件 id → 上次上报时间。
+    file_progress: StdMutex<HashMap<u32, Instant>>,
 }
 
 impl Session {
@@ -129,6 +180,57 @@ impl Session {
             files_total: self.total_files,
             bytes_done: bytes,
             bytes_total: self.total_bytes,
+        });
+    }
+
+    /// 逐文件进度节流：同一文件 120ms 内最多上报一次；返回是否应上报。
+    fn file_progress_due(&self, id: u32) -> bool {
+        let mut last = self
+            .file_progress
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let now = Instant::now();
+        if let Some(prev) = last.get(&id) {
+            if now.duration_since(*prev) < Duration::from_millis(120) {
+                return false;
+            }
+        }
+        last.insert(id, now);
+        true
+    }
+
+    fn forget_file_progress(&self, id: u32) {
+        self.file_progress
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&id);
+    }
+
+    /// 上报单个文件的进度（不做节流，调用方决定时机）。
+    fn emit_file_progress(&self, id: u32, done: u64) {
+        let Some(rel) = self.rel_paths.get(&id).cloned() else {
+            return;
+        };
+        let size = self.sizes.get(&id).copied().unwrap_or(done);
+        let _ = self.events.send(TransferEvent::FileProgress {
+            session_id: self.id.clone(),
+            direction: "receive".to_string(),
+            path: rel,
+            done,
+            size,
+        });
+    }
+
+    /// 会话被取消：上报一次 `Cancelled`（多个连接同时观察到取消也只发一次）。
+    fn emit_cancelled(&self) {
+        if self.cancelled_emitted.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        let _ = self.events.send(TransferEvent::Cancelled {
+            session_id: self.id.clone(),
+            direction: "receive".to_string(),
+            files_done: self.files_done.load(Ordering::Relaxed),
+            bytes_done: self.bytes_done.load(Ordering::Relaxed),
         });
     }
 
@@ -186,11 +288,17 @@ impl Session {
             .map_err(|e| format!("写入失败 {rel}: {e}"))?;
         guard.hasher.update(data);
         guard.written += data.len() as u64;
+        let done = guard.written;
         drop(guard);
 
         self.bytes_done
             .fetch_add(data.len() as u64, Ordering::Relaxed);
         self.progress(false);
+        // 逐文件进度：未写完时按 120ms 节流上报；完成的那次由 finish_file 无条件补发。
+        let size = self.sizes.get(&id).copied().unwrap_or(done);
+        if done < size && self.file_progress_due(id) {
+            self.emit_file_progress(id, done);
+        }
         Ok(())
     }
 
@@ -238,6 +346,9 @@ impl Session {
         tokio::fs::rename(&part_path, &final_path)
             .await
             .map_err(|e| format!("rename 失败 {}: {e}", final_path.display()))?;
+        // 逐文件进度：完成时无条件上报一次 done == size（中途进度可能被节流掉）。
+        self.emit_file_progress(id, written);
+        self.forget_file_progress(id);
         // 测试挂钩：LANPIPE_FAULT_DROP_HASH=1 时把首个文件的哈希故意写错，
         // 用来验证 Verify → Resync → 重传这条纠错链路（文件本身仍然落盘并计数）。
         let fault = std::env::var_os("LANPIPE_FAULT_DROP_HASH").is_some()
@@ -284,6 +395,9 @@ impl Session {
         tokio::fs::rename(&part_path, &final_path)
             .await
             .map_err(|e| format!("rename 失败 {}: {e}", final_path.display()))?;
+        // 0 字节文件没有 DATA 帧，完成事件在这里补一次。
+        self.emit_file_progress(id, 0);
+        self.forget_file_progress(id);
         let empty_hash = Xxh64::new(0).digest();
         self.hashes
             .lock()
@@ -341,6 +455,7 @@ impl Session {
                 .is_some();
             // 哈希缺失但文件已落盘（异常路径）也要回退，否则重传后计数会多 1。
             let had_file = tokio::fs::metadata(&final_path).await.is_ok();
+            self.forget_file_progress(id);
             if had_hash || had_file {
                 self.files_done.fetch_sub(1, Ordering::Relaxed);
                 let size = self.sizes.get(&id).copied().unwrap_or(0);
@@ -454,12 +569,28 @@ fn safe_rel(path: &str) -> Option<PathBuf> {
 pub struct ReceiverHandle {
     pub local_addr: SocketAddr,
     tasks: Vec<JoinHandle<()>>,
+    /// 当前受理中的会话取消句柄。`cancel_active()` 只置标志，不 abort 监听任务。
+    active_cancel: Arc<StdMutex<Option<CancelHandle>>>,
 }
 
 impl ReceiverHandle {
     pub fn stop(&mut self) {
         for t in &self.tasks {
             t.abort();
+        }
+    }
+
+    /// 取消当前正在进行的接收会话（没有活动会话时无操作）。
+    ///
+    /// 只置取消标志：处理连接的协程会停止并上报 `TransferEvent::Cancelled`；
+    /// 已写入的 `.lp-part` 与 journal 均保留，之后同一清单重发可断点续传。
+    pub fn cancel_active(&self) {
+        let slot = self
+            .active_cancel
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some(handle) = slot.as_ref() {
+            handle.cancel();
         }
     }
 }
@@ -471,8 +602,16 @@ impl Drop for ReceiverHandle {
 }
 
 impl ReceiverHandle {
-    fn from_tasks(local_addr: SocketAddr, tasks: Vec<JoinHandle<()>>) -> Self {
-        Self { local_addr, tasks }
+    fn from_tasks(
+        local_addr: SocketAddr,
+        tasks: Vec<JoinHandle<()>>,
+        active_cancel: Arc<StdMutex<Option<CancelHandle>>>,
+    ) -> Self {
+        Self {
+            local_addr,
+            tasks,
+            active_cancel,
+        }
     }
 }
 
@@ -491,20 +630,25 @@ pub async fn start_receiver(
 
     let (tx, rx) = mpsc::unbounded_channel::<TransferEvent>();
     let sessions: Sessions = Arc::new(Mutex::new(HashMap::new()));
+    let active_cancel: Arc<StdMutex<Option<CancelHandle>>> = Arc::new(StdMutex::new(None));
 
     let accept_events = tx.clone();
     let accept_sessions = Arc::clone(&sessions);
+    let accept_active = Arc::clone(&active_cancel);
     let accept_task = tokio::spawn(async move {
         loop {
             match listener.accept().await {
                 Ok((stream, _addr)) => {
                     let events = accept_events.clone();
                     let sessions = Arc::clone(&accept_sessions);
+                    let active = Arc::clone(&accept_active);
                     let dest = dest_root.clone();
                     tokio::spawn(async move {
                         // 单条连接出错（对端重启/半帧/磁盘临时错误）不应拖垮整个会话：
                         // 其余流继续传，缺失或损坏的文件由 Done 后的 Verify/Resync 补齐。
-                        if let Err(err) = handle_conn(stream, sessions, events.clone(), dest).await {
+                        if let Err(err) =
+                            handle_conn(stream, sessions, events.clone(), dest, active).await
+                        {
                             eprintln!("[lanpipe] 连接结束（非致命）: {err}");
                         }
                     });
@@ -521,9 +665,39 @@ pub async fn start_receiver(
     });
 
     Ok((
-        ReceiverHandle::from_tasks(local_addr, vec![accept_task]),
+        ReceiverHandle::from_tasks(local_addr, vec![accept_task], active_cancel),
         rx,
     ))
+}
+
+/// 会话终止：从活跃表移除，并清空「当前活动取消句柄」（避免 `cancel_active` 命中已结束会话）。
+async fn end_session(
+    sessions: &Sessions,
+    active: &Arc<StdMutex<Option<CancelHandle>>>,
+    session: &Session,
+) {
+    sessions.lock().await.remove(&session.id);
+    let mut slot = active.lock().unwrap_or_else(|e| e.into_inner());
+    if slot
+        .as_ref()
+        .is_some_and(|h| h.same_as(&session.cancel))
+    {
+        *slot = None;
+    }
+}
+
+/// 连接处理结束前检查取消：命中则上报 `Cancelled`、结束会话并正常返回。
+async fn abort_if_cancelled(
+    session: &Session,
+    sessions: &Sessions,
+    active: &Arc<StdMutex<Option<CancelHandle>>>,
+) -> bool {
+    if !session.cancel.is_cancelled() {
+        return false;
+    }
+    session.emit_cancelled();
+    end_session(sessions, active, session).await;
+    true
 }
 
 async fn handle_conn(
@@ -531,6 +705,7 @@ async fn handle_conn(
     sessions: Sessions,
     events: mpsc::UnboundedSender<TransferEvent>,
     dest_root: PathBuf,
+    active: Arc<StdMutex<Option<CancelHandle>>>,
 ) -> Result<(), String> {
     tune_stream(&stream);
     let Some((ty, _flags, _s, payload)) = read_frame(&mut stream, MAX_CONTROL_FRAME)
@@ -657,6 +832,7 @@ async fn handle_conn(
                 })
             };
 
+            let cancel = CancelHandle::new();
             let sess = Arc::new(Session {
                 id: session_id.clone(),
                 root: root.clone(),
@@ -673,7 +849,10 @@ async fn handle_conn(
                 progress_state: StdMutex::new((Instant::now(), done_bytes)),
                 hashes: StdMutex::new(journal_hashes),
                 journal: journal_writer,
-                received_emitted: std::sync::atomic::AtomicBool::new(false),
+                received_emitted: AtomicBool::new(false),
+                cancel: cancel.clone(),
+                cancelled_emitted: AtomicBool::new(false),
+                file_progress: StdMutex::new(HashMap::new()),
             });
             let _ = events.send(TransferEvent::Incoming {
                 session_id: session_id.clone(),
@@ -682,6 +861,7 @@ async fn handle_conn(
                 bytes: total_bytes,
             });
             sessions.lock().await.insert(session_id.clone(), Arc::clone(&sess));
+            *active.lock().unwrap_or_else(|e| e.into_inner()) = Some(cancel);
             sess.progress(true);
             let acc = serde_json::to_vec(&Accept {
                 session_id: session_id.clone(),
@@ -728,12 +908,19 @@ async fn handle_conn(
     };
 
     loop {
+        if abort_if_cancelled(&session, &sessions, &active).await {
+            return Ok(());
+        }
         let frame = read_frame(&mut stream, MAX_CONTROL_FRAME)
             .await
             .map_err(|e| format!("读取帧失败: {e}"))?;
         let Some((ty, _flags, _s, payload)) = frame else {
             return Ok(());
         };
+        // 取消可能发生在等待下一帧的阻塞期间：读到帧后立刻检查，避免继续写盘。
+        if abort_if_cancelled(&session, &sessions, &active).await {
+            return Ok(());
+        }
         match ty {
             FrameType::Data => {
                 if payload.len() < 12 {
@@ -767,7 +954,14 @@ async fn handle_conn(
                     while session.files_done.load(Ordering::Relaxed) < session.total_files
                         && Instant::now() < wait_deadline
                     {
+                        // 取消也发生在等待数据连接收尾的这段时间里。
+                        if abort_if_cancelled(&session, &sessions, &active).await {
+                            return Ok(());
+                        }
                         time::sleep(Duration::from_millis(20)).await;
+                    }
+                    if abort_if_cancelled(&session, &sessions, &active).await {
+                        return Ok(());
                     }
                     let digest = session.verify_digest();
                     let payload = serde_json::to_vec(&digest).unwrap_or_default();
@@ -776,6 +970,9 @@ async fn handle_conn(
                         .map_err(|e| format!("发送校验清单失败: {e}"))?;
                     // 发送端裁决：Resync=按文件重传；Done=又一轮结束；Complete=校验通过。
                     let decision = loop {
+                        if abort_if_cancelled(&session, &sessions, &active).await {
+                            return Ok(());
+                        }
                         let Some((ty, _f, _s, payload)) = read_frame(&mut stream, MAX_CONTROL_FRAME)
                             .await
                             .map_err(|e| format!("读取校验响应失败: {e}"))?
@@ -794,6 +991,7 @@ async fn handle_conn(
                                 let msg = serde_json::from_slice::<ErrorMsg>(&payload)
                                     .map(|m| m.message)
                                     .unwrap_or_else(|_| "对端错误".into());
+                                end_session(&sessions, &active, &session).await;
                                 return Err(msg);
                             }
                             _ => {}
@@ -812,7 +1010,7 @@ async fn handle_conn(
                                 ),
                             });
                         }
-                        sessions.lock().await.remove(&session.id);
+                        end_session(&sessions, &active, &session).await;
                         return Ok(());
                     }
                     if round >= 5 {
@@ -820,7 +1018,7 @@ async fn handle_conn(
                             session_id: Some(session.id.clone()),
                             message: "校验重传次数超限".into(),
                         });
-                        sessions.lock().await.remove(&session.id);
+                        end_session(&sessions, &active, &session).await;
                         return Ok(());
                     }
                 }
@@ -945,14 +1143,80 @@ fn modified_ms(meta: &std::fs::Metadata) -> u64 {
         .unwrap_or(0)
 }
 
-/// 发送一批路径到目标设备。
+/// 发送一批路径到目标设备（不可取消；内部使用独立取消句柄）。
 pub async fn send_paths(
     target: SocketAddr,
     paths: Vec<PathBuf>,
     streams: usize,
     events: mpsc::UnboundedSender<TransferEvent>,
 ) -> Result<(), String> {
+    send_paths_cancellable(target, paths, streams, events, CancelHandle::new()).await
+}
 
+/// 上报一次发送端取消事件（由上层触发取消时调用）。
+fn emit_send_cancelled(
+    events: &mpsc::UnboundedSender<TransferEvent>,
+    session_id: &str,
+    files_done: u64,
+    bytes_done: u64,
+) {
+    let _ = events.send(TransferEvent::Cancelled {
+        session_id: session_id.to_string(),
+        direction: "send".to_string(),
+        files_done,
+        bytes_done,
+    });
+}
+
+/// 等待所有数据流任务结束：取消错误由调用方统一处理，其余取第一个真实错误。
+async fn join_data_tasks(tasks: Vec<JoinHandle<Result<(), String>>>) -> Result<(), String> {
+    let mut first: Option<String> = None;
+    for task in tasks {
+        match task.await {
+            Ok(Ok(())) => {}
+            Ok(Err(err)) if err == TRANSFER_CANCELLED => {}
+            Ok(Err(err)) => {
+                if first.is_none() {
+                    first = Some(err);
+                }
+            }
+            Err(err) => {
+                if first.is_none() {
+                    first = Some(format!("发送任务异常: {err}"));
+                }
+            }
+        }
+    }
+    match first {
+        Some(err) => Err(err),
+        None => Ok(()),
+    }
+}
+
+/// 逐文件进度节流：距上次上报 ≥120ms 才允许再发（首次直接允许）。
+fn progress_due(last: &mut Option<Instant>) -> bool {
+    let now = Instant::now();
+    if let Some(prev) = last {
+        if now.duration_since(*prev) < Duration::from_millis(120) {
+            return false;
+        }
+    }
+    *last = Some(now);
+    true
+}
+
+/// 发送一批路径到目标设备，支持中途取消。
+///
+/// `cancel.cancel()` 后尽快停止：上报 `TransferEvent::Cancelled`（direction = "send"），
+/// 返回 `Err(TRANSFER_CANCELLED)`，且不再上报 `Sent` / `Failed`。已写出的接收端
+/// `.lp-part` 与 journal 保留，后续同一清单重发可断点续传。
+pub async fn send_paths_cancellable(
+    target: SocketAddr,
+    paths: Vec<PathBuf>,
+    streams: usize,
+    events: mpsc::UnboundedSender<TransferEvent>,
+    cancel: CancelHandle,
+) -> Result<(), String> {
     let streams = streams.clamp(1, 8);
     let (root_name, items, total_bytes) = collect_entries(&paths)?;
     let total_files = items.iter().filter(|i| !i.entry.is_dir).count() as u64;
@@ -962,6 +1226,12 @@ pub async fn send_paths(
         .await
         .map_err(|e| format!("连接 {target} 失败: {e}"))?;
     tune_stream(&control);
+
+    // 取消点：控制连接建立后（用户可能在连接/收集清单期间就点了停止）。
+    if cancel.is_cancelled() {
+        emit_send_cancelled(&events, &session_id, 0, 0);
+        return Err(TRANSFER_CANCELLED.to_string());
+    }
 
     let manifest_entries: Vec<ManifestEntry> = items.iter().map(|i| i.entry.clone()).collect();
     let manifest_digest = journal::manifest_digest(&manifest_entries);
@@ -1011,6 +1281,12 @@ pub async fn send_paths(
         .map(|i| i.entry.size)
         .sum();
 
+    // 取消点：Offer/Accept 握手后，跳过已完成文件的统计已经确定。
+    if cancel.is_cancelled() {
+        emit_send_cancelled(&events, &session_id, skipped_files, skipped_bytes);
+        return Err(TRANSFER_CANCELLED.to_string());
+    }
+
     let mut control = Some(control);
     let hashes: Arc<StdMutex<HashMap<u32, u64>>> = Arc::new(StdMutex::new(HashMap::new()));
     let items_map: Arc<HashMap<u32, SendItem>> = Arc::new(
@@ -1053,14 +1329,34 @@ pub async fn send_paths(
         data_items,
         streams,
         control.take(),
+        events.clone(),
         Arc::clone(&bytes_done),
         Arc::clone(&files_done),
         Arc::clone(&hashes),
+        cancel.clone(),
     );
-    for t in tasks {
-        t.await.map_err(|e| format!("发送任务异常: {e}"))??;
+    let joined = join_data_tasks(tasks).await;
+    // 取消点：数据流全部中止后（数据任务自身也会在写块前检查取消）。
+    if cancel.is_cancelled() {
+        emit_send_cancelled(
+            &events,
+            &session_id,
+            files_done.load(Ordering::Relaxed),
+            bytes_done.load(Ordering::Relaxed),
+        );
+        return Err(TRANSFER_CANCELLED.to_string());
     }
+    joined?;
     time::sleep(Duration::from_millis(150)).await;
+    if cancel.is_cancelled() {
+        emit_send_cancelled(
+            &events,
+            &session_id,
+            files_done.load(Ordering::Relaxed),
+            bytes_done.load(Ordering::Relaxed),
+        );
+        return Err(TRANSFER_CANCELLED.to_string());
+    }
 
     // Done → 接收端回 Verify（逐文件 xxh64）→ 不一致就按文件重传，最多 3 轮。
     let mut done_conn = TcpStream::connect(target)
@@ -1078,6 +1374,16 @@ pub async fn send_paths(
 
     let mut attempt = 0u32;
     loop {
+        // 取消点：可能刚在数据流收尾/等待 Done 响应时点了停止。
+        if cancel.is_cancelled() {
+            emit_send_cancelled(
+                &events,
+                &session_id,
+                files_done.load(Ordering::Relaxed),
+                bytes_done.load(Ordering::Relaxed),
+            );
+            return Err(TRANSFER_CANCELLED.to_string());
+        }
         attempt += 1;
         write_frame(&mut done_conn, FrameType::Done, 0, 0, b"")
             .await
@@ -1090,6 +1396,16 @@ pub async fn send_paths(
         .map_err(|_| "等待接收端校验超时".to_string())?
         .map_err(|e| format!("读取校验响应失败: {e}"))?
         .ok_or_else(|| "接收端提前关闭连接".to_string())?;
+        // 取消点：验证响应（可能是 Verify/Resync 决策）到达后再检查一次。
+        if cancel.is_cancelled() {
+            emit_send_cancelled(
+                &events,
+                &session_id,
+                files_done.load(Ordering::Relaxed),
+                bytes_done.load(Ordering::Relaxed),
+            );
+            return Err(TRANSFER_CANCELLED.to_string());
+        }
         match ty {
             FrameType::Verify => {
                 let digest: VerifyDigest = serde_json::from_slice(&payload)
@@ -1144,13 +1460,23 @@ pub async fn send_paths(
                     retry_items,
                     streams,
                     None,
+                    events.clone(),
                     Arc::clone(&bytes_done),
                     Arc::clone(&files_done),
                     Arc::clone(&hashes),
+                    cancel.clone(),
                 );
-                for t in tasks {
-                    t.await.map_err(|e| format!("重传任务异常: {e}"))??;
+                let joined = join_data_tasks(tasks).await;
+                if cancel.is_cancelled() {
+                    emit_send_cancelled(
+                        &events,
+                        &session_id,
+                        files_done.load(Ordering::Relaxed),
+                        bytes_done.load(Ordering::Relaxed),
+                    );
+                    return Err(TRANSFER_CANCELLED.to_string());
                 }
+                joined.map_err(|e| format!("重传失败: {e}"))?;
                 time::sleep(Duration::from_millis(150)).await;
             }
             FrameType::Error => {
@@ -1180,9 +1506,11 @@ fn spawn_data_streams(
     items: Vec<SendItem>,
     streams: usize,
     control: Option<TcpStream>,
+    events: mpsc::UnboundedSender<TransferEvent>,
     bytes_done: Arc<AtomicU64>,
     files_done: Arc<AtomicU64>,
     hashes: Arc<StdMutex<HashMap<u32, u64>>>,
+    cancel: CancelHandle,
 ) -> Vec<JoinHandle<Result<(), String>>> {
     let queue: Arc<Mutex<VecDeque<SendItem>>> = Arc::new(Mutex::new(items.into_iter().collect()));
     let mut control = control;
@@ -1192,9 +1520,14 @@ fn spawn_data_streams(
         let bytes_done = Arc::clone(&bytes_done);
         let files_done = Arc::clone(&files_done);
         let hashes = Arc::clone(&hashes);
+        let events = events.clone();
+        let cancel = cancel.clone();
         let sid = session_id.clone();
         let control = if stream_index == 0 { control.take() } else { None };
         tasks.push(tokio::spawn(async move {
+            if cancel.is_cancelled() {
+                return Err(TRANSFER_CANCELLED.to_string());
+            }
             let mut conn = match control {
                 Some(c) => c,
                 None => {
@@ -1214,6 +1547,10 @@ fn spawn_data_streams(
                 }
             };
             loop {
+                // 取消点：每取一个文件前检查。
+                if cancel.is_cancelled() {
+                    return Err(TRANSFER_CANCELLED.to_string());
+                }
                 let item = {
                     let mut q = queue.lock().await;
                     q.pop_front()
@@ -1225,7 +1562,13 @@ fn spawn_data_streams(
                 let mut buf = vec![0u8; DATA_CHUNK];
                 let mut offset = 0u64;
                 let mut hasher = Xxh64::new(0);
+                let mut last_progress: Option<Instant> = None;
+                let size = item.entry.size;
                 loop {
+                    // 取消点：每个 DATA 块写出前检查，取消后不再继续读文件/写网络。
+                    if cancel.is_cancelled() {
+                        return Err(TRANSFER_CANCELLED.to_string());
+                    }
                     let n = file
                         .read(&mut buf)
                         .await
@@ -1253,6 +1596,20 @@ fn spawn_data_streams(
                     .map_err(|e| format!("发送数据失败: {e}"))?;
                     offset += n as u64;
                     bytes_done.fetch_add(n as u64, Ordering::Relaxed);
+                    // 逐文件进度：未写完时按 120ms 节流；完成的那次在 FileDone 后补发。
+                    if offset < size && progress_due(&mut last_progress) {
+                        let _ = events.send(TransferEvent::FileProgress {
+                            session_id: sid.clone(),
+                            direction: "send".to_string(),
+                            path: item.entry.path.clone(),
+                            done: offset,
+                            size,
+                        });
+                    }
+                }
+                // 取消点：文件已读完但还没收尾，不写 FileDone、不计完成数。
+                if cancel.is_cancelled() {
+                    return Err(TRANSFER_CANCELLED.to_string());
                 }
                 hashes
                     .lock()
@@ -1269,6 +1626,14 @@ fn spawn_data_streams(
                 )
                 .await
                 .map_err(|e| format!("发送 FileDone 失败: {e}"))?;
+                // 完成事件：保证每个文件都有一次 done == size。
+                let _ = events.send(TransferEvent::FileProgress {
+                    session_id: sid.clone(),
+                    direction: "send".to_string(),
+                    path: item.entry.path.clone(),
+                    done: size,
+                    size,
+                });
                 files_done.fetch_add(1, Ordering::Relaxed);
             }
             Ok::<(), String>(())

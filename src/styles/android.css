@@ -218,6 +218,12 @@
   padding: 0 12px;
 }
 
+/* 破坏性操作（停止发送/接收）触摸端抬到 40px，避免误触 */
+:root[data-platform="android"] .btn.danger {
+  height: 40px;
+  min-height: 40px;
+}
+
 :root[data-platform="android"] .icon-btn {
   width: var(--android-control-h);
   height: var(--android-control-h);
@@ -277,6 +283,12 @@
 
 :root[data-platform="android"] .progress.large {
   height: 10px;
+}
+
+/* 逐文件进度条：触摸屏 2px 太细，加粗到 3px 并与左边缘对齐 */
+:root[data-platform="android"] .row-progress {
+  height: 3px;
+  margin-left: 0;
 }
 
 /* hover 复位（触摸设备没有 hover，避免点击后样式粘住） */

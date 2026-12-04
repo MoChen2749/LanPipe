@@ -5,6 +5,19 @@ export interface StagedSummary {
   bytes: number;
 }
 
+/** 单个暂存条目的总规模（key 为暂存的顶层路径）。 */
+export interface StagedEntrySize {
+  files: number;
+  bytes: number;
+}
+
+/** 单个文件的传输进度（key 为后端上报的 path）。 */
+export interface FileProgress {
+  path: string;
+  size: number;
+  done: number;
+}
+
 export interface TransferView {
   direction: "send" | "receive";
   sessionId: string;
@@ -17,7 +30,9 @@ export interface TransferView {
   startedAt: number;
   updatedAt: number;
   speed: number;
-  state: "active" | "done" | "failed";
+  state: "active" | "done" | "failed" | "stopped";
+  /** 逐文件进度（fileProgress 事件累积）。 */
+  files: Record<string, FileProgress>;
   message?: string;
 }
 
@@ -39,6 +54,7 @@ export interface AppState {
   peers: PeerView[];
   staged: string[];
   stagedSummary: StagedSummary | null;
+  stagedDetail: Record<string, StagedEntrySize>;
   transfer: TransferView | null;
   history: HistoryEntry[];
   configPath: string | null;
@@ -52,6 +68,7 @@ const state: AppState = {
   peers: [],
   staged: [],
   stagedSummary: null,
+  stagedDetail: {},
   transfer: null,
   history: [],
   configPath: null,
@@ -110,14 +127,20 @@ export function setPeers(peers: PeerView[]): void {
   notify();
 }
 
-export function setStaged(paths: string[], summary: StagedSummary | null): void {
+export function setStaged(
+  paths: string[],
+  summary: StagedSummary | null,
+  detail: Record<string, StagedEntrySize> = {},
+): void {
   state.staged = paths;
   state.stagedSummary = summary;
+  state.stagedDetail = detail;
   notify();
 }
 
 export function removeStaged(path: string): void {
   state.staged = state.staged.filter((p) => p !== path);
+  delete state.stagedDetail[path];
   notify();
 }
 
@@ -159,6 +182,7 @@ export function applyTransferEvent(event: TransferEvent): void {
         updatedAt: now,
         speed: 0,
         state: "active",
+        files: {},
       });
       return;
     case "receiveProgress":
@@ -185,7 +209,22 @@ export function applyTransferEvent(event: TransferEvent): void {
         updatedAt: now,
         speed,
         state: "active",
+        files: isSame ? current.files : {},
       });
+      return;
+    }
+    case "fileProgress": {
+      const current = state.transfer;
+      // 视图同一时刻只展示一个传输，按方向归属即可；发送侧的会话 id 在首个
+      // sendProgress 事件到达前是前端占位值，不能据此丢弃逐文件事件。
+      if (!current || current.direction !== event.direction) return;
+      // 逐文件进度是高频补充信息：就地合并后只通知重绘，不动 updatedAt，
+      // 以免影响 sendProgress/receiveProgress 的速度估算。
+      current.files = {
+        ...current.files,
+        [event.path]: { path: event.path, size: event.size, done: event.done },
+      };
+      notify();
       return;
     }
     case "received": {
@@ -203,6 +242,7 @@ export function applyTransferEvent(event: TransferEvent): void {
         updatedAt: now,
         speed: current?.speed ?? 0,
         state: "done",
+        files: current?.files ?? {},
       });
       pushHistory({
         id: event.sessionId,
@@ -231,6 +271,7 @@ export function applyTransferEvent(event: TransferEvent): void {
         updatedAt: now,
         speed: current?.speed ?? 0,
         state: "done",
+        files: current?.files ?? {},
       });
       pushHistory({
         id: event.sessionId,
@@ -259,6 +300,7 @@ export function applyTransferEvent(event: TransferEvent): void {
         updatedAt: now,
         speed: 0,
         state: "failed",
+        files: current?.files ?? {},
         message: event.message,
       });
       pushHistory({
@@ -271,6 +313,26 @@ export function applyTransferEvent(event: TransferEvent): void {
         ok: false,
         time: now,
         message: event.message,
+      });
+      return;
+    }
+    case "cancelled": {
+      // 用户主动停止：保留已完成的元信息，不写历史记录。
+      const current = state.transfer;
+      setTransfer({
+        direction: event.direction,
+        sessionId: event.sessionId,
+        peerName: current?.peerName ?? inferPeerName(event.sessionId),
+        rootName: current?.rootName ?? "",
+        filesDone: event.filesDone,
+        filesTotal: current?.filesTotal ?? 0,
+        bytesDone: event.bytesDone,
+        bytesTotal: current?.bytesTotal ?? 0,
+        startedAt: current?.startedAt ?? now,
+        updatedAt: now,
+        speed: 0,
+        state: "stopped",
+        files: current?.files ?? {},
       });
       return;
     }

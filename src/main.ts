@@ -41,7 +41,11 @@ async function main(): Promise<void> {
   subscribe(syncChrome);
 
   events.peers((peers) => setPeers(peers));
-  events.transfer((event) => applyTransferEvent(event));
+  events.transfer((event) => {
+    applyTransferEvent(event);
+    // 用户主动停止：后端确认后给一次完成反馈（点击时已提示「正在停止…」）
+    if (event.kind === "cancelled") shell.showToast(t("toast.stopped"));
+  });
 
   await loadBootstrap();
 
@@ -269,6 +273,8 @@ function syncChrome(): void {
     shell.setStatus(t("status.done"), "ok");
   } else if (tr && tr.state === "failed") {
     shell.setStatus(t("status.failed"), "error");
+  } else if (tr && tr.state === "stopped") {
+    shell.setStatus(t("status.stopped"), "ok");
   } else {
     shell.setStatus(t("status.discovering", { count: String(state.peers.length) }), "ok");
   }
