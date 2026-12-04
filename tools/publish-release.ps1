@@ -14,7 +14,14 @@ param(
     [string]$OutFile = "target/release/bundle/latest.json"
 )
 
-$ErrorActionPreference = "Stop"
+# 不使用 Stop：PS 5.1 下原生命令（npx/tauri）写 stderr 会抛 NativeCommandError 造成假失败，
+# 这里统一用 Continue + 显式退出码检查，trap 只负责把未捕获异常转成退出码 1。
+$ErrorActionPreference = "Continue"
+trap {
+    Write-Host ""
+    Write-Host ("[publish-release] 失败：" + $_.Exception.Message) -ForegroundColor Red
+    exit 1
+}
 $root = Split-Path -Parent $PSScriptRoot
 
 function Resolve-RepoPath([string]$path) {
@@ -54,7 +61,9 @@ if ($tempKey) { Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY -ErrorAction SilentlyC
 
 Push-Location $root
 try {
-    npx --no-install tauri signer sign --private-key-path $keyFile --password $signPassword --app-version $Version $installerPath
+    $npxCmd = Get-Command npx.cmd -ErrorAction SilentlyContinue | Select-Object -First 1
+    $npx = if ($npxCmd) { $npxCmd.Source } else { "npx" }
+    & $npx --no-install tauri signer sign --private-key-path $keyFile --password $signPassword --app-version $Version $installerPath
     if ($LASTEXITCODE -ne 0) { throw "tauri signer sign 失败（exit=$LASTEXITCODE）" }
 } finally {
     Pop-Location
