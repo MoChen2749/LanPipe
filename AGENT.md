@@ -1065,3 +1065,9 @@ ot_required），诊断页新增「本地网络权限」行：已授予 / 未授
 - 取消必须在 **Offer 之后**（会话建立后）调用：发送端要先算完清单/哈希（1 万小文件约 4 秒）才发 Offer，提前点停止无效（日志表现为 `cancel_active: no active session` 早于 `recv: active session set`）。
 - 实测（10,000 × 1 KiB，CLI → 桌面 GUI）：发送中停止 → 接收端「已停止」、保留 2 个 `.lp-part`；再次发送同清单 → `SENT files=10000`、`.lp-part` 0，续传成功。
 - 发送端单方面停止时，接收端 `sessions` 表可能残留条目（不写盘、不影响后续传输）；不在控制连接结束时统一清理，否则会破坏 0 号流复用 Done 的握手。
+
+**产物（v0.1.2，含本次功能）**
+- `artifacts\LanPipe_0.1.2_arm64-android.apk` 8,396,009 B（SHA256 `033FF2FB6309A6C3705BCE429676C0CF1ED61F1CB4894D1BA4C25827E81FDC92`）
+- `artifacts\LanPipe_0.1.2_x64_zh-CN.msi` 4,481,024 B（SHA256 `20619522F6E33841ED9F1A9191BBC502314C46CBFB2021DB7CB3EA0395C1387F`）
+- `artifacts\LanPipe_0.1.2_x64-windows.exe` 10,674,688 B（SHA256 `333AE4167363EF70A6B0740D344E87F8FC0A9B3002A5E3D46471ABA3EFBB2850`）
+- `.msi.sig` 436 B、`latest.json` 868 B 已用开发密钥重签/生成。
