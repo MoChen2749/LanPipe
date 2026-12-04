@@ -1,5 +1,22 @@
 //! LanPipe 网络层：设备发现与 LP/1 传输引擎。
 
+/// 详细诊断日志：debug 构建输出，release 构建整条语句展开为空、不求值参数。
+///
+/// 只用于逐包 / 逐轮 / 逐网卡这类排障细节。release 需要保留的关键日志（会话建立、
+/// 错误与 errno、本机地址/接口摘要、peer 上下线、收发失败原因）直接调用 [`log`]。
+#[cfg(debug_assertions)]
+macro_rules! debug_log {
+    ($($arg:tt)*) => {
+        $crate::log(&format!($($arg)*))
+    };
+}
+
+/// release 构建下 [`debug_log!`] 不产生任何输出，也不求值 format 参数。
+#[cfg(not(debug_assertions))]
+macro_rules! debug_log {
+    ($($arg:tt)*) => {{}};
+}
+
 pub mod discovery;
 pub mod journal;
 pub mod transfer;

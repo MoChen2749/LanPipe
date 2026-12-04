@@ -120,7 +120,8 @@ export async function pickFiles(): Promise<void> {
       return;
     } catch (err) {
       // 原生选择器失败时不要静默回退到桌面插件（Android 上不可用，表现为「点了没反应」）
-      console.warn("[lanpipe] android_pick_files failed", err);
+      // 仅开发构建输出细节；release 保留 toast 里的用户可见错误。
+      if (import.meta.env.DEV) console.warn("[lanpipe] android_pick_files failed", err);
       toast(String(err));
       return;
     }
@@ -137,7 +138,7 @@ export async function pickFolder(): Promise<void> {
       if (paths.length > 0) await stagePaths(paths);
       return;
     } catch (err) {
-      console.warn("[lanpipe] android_pick_folder failed", err);
+      if (import.meta.env.DEV) console.warn("[lanpipe] android_pick_folder failed", err);
       toast(String(err));
       return;
     }

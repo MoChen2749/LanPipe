@@ -46,6 +46,35 @@ cargo clippy --workspace --all-targets -- -D warnings
 - i18n 只允许 `t("key")`，`tools/check-i18n.mjs` 的 `missing` 必须为 0。
 - 不要提交 `dist/`、`target/`、`.keys/`、安装包产物与测试截图。
 
+## 清理
+
+构建缓存与临时残留不提交，定期清理可保持工作区干净；提交前先跑一次检查：
+
+```powershell
+# 提交前检查：发现未被 .gitignore 覆盖的临时/缓存文件时列出并非零退出
+powershell -ExecutionPolicy Bypass -File tools\clean-check.ps1
+
+# 只演练：列出将要删除的构建缓存（不实际删除）
+powershell -ExecutionPolicy Bypass -File tools\clean.ps1 -DryRun
+
+# 清理轻量构建缓存（Vite 缓存、tools\__pycache__、gen\schemas；默认行为，不动 target/）
+powershell -ExecutionPolicy Bypass -File tools\clean.ps1
+
+# 清理全部构建缓存（target/、dist/、Android 构建状态等大目录；会删依赖编译缓存）
+powershell -ExecutionPolicy Bypass -File tools\clean.ps1 -All
+
+# 清理临时残留：根目录 *.log、未跟踪的 *.bak/*.orig、docs 下临时图、空标题目录
+powershell -ExecutionPolicy Bypass -File tools\clean.ps1 -Stale
+
+# 清空 artifacts\ 下的打包产物（保留 artifacts\ 目录本身）
+powershell -ExecutionPolicy Bypass -File tools\clean.ps1 -Artifacts
+```
+
+- 脚本不会删除 `.git`、源码、锁文件（`Cargo.lock` / `package-lock.json`）、`.keys\`，也不删除 `artifacts\` 目录本身。
+- `-All` 会删除 `target\` 等大目录，执行前先确认没有 `cargo` / `tauri` 构建在进行；只查看范围可先 `-All -DryRun`。
+- 正式截图（`docs/screenshots`、`docs/ui`）必须保留；只有 `_*.png` 这类临时图会被 `-Stale` 清理。
+- `-Stale` 不删除被 git 跟踪的文件；已跟踪的日志/备份需要手动 `git rm`，并确认 `.gitignore` 已覆盖同类文件。
+
 ## 代码约定
 
 - 单一文件不超过 300 行（前端视图/组件）；超出就拆分模块。
@@ -72,3 +101,13 @@ Release 工作流会校验 tag 与 `apps/desktop/src-tauri/tauri.conf.json` 的 
 ## 报告问题
 
 请附：Windows/Linux 版本、`诊断` 页导出的信息（`复制诊断信息`）、复现步骤、期望与实际结果。
+
+推送前检查与定时清理：
+
+```powershell
+# 启用 pre-push 钩子（每份 clone 一次）：推送前自动跑 clean-check，有临时文件会阻止推送
+git config core.hooksPath .githooks
+
+# 注册每周定时清理（只清临时残留，不删构建缓存）；卸载加 -Remove
+powershell -ExecutionPolicy Bypass -File tools\install-clean-task.ps1
+```

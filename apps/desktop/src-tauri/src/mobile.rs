@@ -141,7 +141,7 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         let net_log = log_handle.clone();
         let net_started = std::time::Instant::now();
         tauri::async_runtime::spawn(async move {
-            native_log(&net_log, "mobile setup: net task running");
+            debug_log!("mobile setup: net task running");
             match crate::net::start(&net_handle).await {
                 Ok(()) => {
                     crate::log("mobile setup: net started");

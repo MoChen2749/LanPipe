@@ -9,6 +9,23 @@
 //! 所有 `#[tauri::command]` 在两个平台都注册（`generate_handler!` 不支持按条目 cfg），
 //! 平台差异在函数体内用 cfg 分支兜底，保证前端调任意命令都不会返回「命令不存在」。
 
+/// 详细诊断日志：debug 构建写入应用日志文件，release 构建整条语句展开为空、不求值参数。
+///
+/// 只用于逐文件进度、页面加载、托盘/材质成功这类细节。release 需要保留的关键日志
+/// （启动/版本、设置与网络建立、错误与回退原因、peer 上下线）直接调用 [`log`]。
+#[cfg(debug_assertions)]
+macro_rules! debug_log {
+    ($($arg:tt)*) => {
+        $crate::log(&format!($($arg)*))
+    };
+}
+
+/// release 构建下 [`debug_log!`] 不产生任何输出，也不求值 format 参数。
+#[cfg(not(debug_assertions))]
+macro_rules! debug_log {
+    ($($arg:tt)*) => {{}};
+}
+
 #[cfg(windows)]
 mod firewall;
 #[cfg(not(windows))]
@@ -172,6 +189,8 @@ fn cli_send_args() -> Option<(String, Vec<String>, usize)> {
     Some((target, paths, streams))
 }
 
+// release 下 debug_log! 为空，SendProgress 的解构字段只在 debug 日志里使用。
+#[cfg_attr(not(debug_assertions), allow(unused_variables))]
 fn run_cli_send(target: &str, paths: &[String], streams: usize) -> i32 {
     log(&format!("cli-send start target={target} streams={streams} paths={paths:?}"));
     let target = target.to_string();
@@ -199,9 +218,9 @@ fn run_cli_send(target: &str, paths: &[String], streams: usize) -> i32 {
                                 bytes_done,
                                 bytes_total,
                                 ..
-                            } => log(&format!(
+                            } => debug_log!(
                                 "cli-progress files={files_done}/{files_total} bytes={bytes_done}/{bytes_total}"
-                            )),
+                            ),
                             TransferEvent::Sent {
                                 files,
                                 bytes,
@@ -358,6 +377,8 @@ pub fn run() {
 }
 
 /// 桌面端 setup：配置/网络初始化 + 手动建窗（无边框透明）+ 托盘 + 材质。
+// release 下 debug_log! 为空，page_load 的 payload 只在 debug 日志里使用。
+#[cfg_attr(not(debug_assertions), allow(unused_variables))]
 #[cfg(desktop)]
 fn desktop_setup(
     app: &mut tauri::App,
@@ -394,7 +415,7 @@ fn desktop_setup(
     .center();
 
     let mut window = window.on_page_load(|_window, payload| {
-        log(&format!("page_load {:?} {}", payload.event(), payload.url()));
+        debug_log!("page_load {:?} {}", payload.event(), payload.url());
     });
 
     // 仅用于自动化验收：设置 LANPIPE_CDP=<port> 时开放 DevTools 协议端口。
@@ -431,7 +452,7 @@ fn desktop_setup(
                 }
             });
             match build_tray(app) {
-                Ok(()) => log("setup: tray ok"),
+                Ok(()) => debug_log!("setup: tray ok"),
                 Err(err) => log(&format!("setup: tray failed: {err}")),
             }
         }
@@ -722,7 +743,7 @@ fn apply_backdrop(window: &tauri::WebviewWindow, theme: &str) -> &'static str {
             let config = EffectsBuilder::new().effect(effect).build();
             match window.set_effects(Some(config)) {
                 Ok(()) => {
-                    log(&format!("backdrop: {name} applied"));
+                    debug_log!("backdrop: {name} applied");
                     return name;
                 }
                 Err(err) => log(&format!("backdrop: {name} failed: {err}")),

@@ -115,6 +115,8 @@ impl DiscoveryHandle {
 }
 
 /// 启动发现服务：监听 `udp_port`，周期向多播组与受限广播公告自身。
+// release 下 debug_log! 为空，重试/逐网卡失败的错误变量只在 debug 日志里使用。
+#[cfg_attr(not(debug_assertions), allow(unused_variables))]
 pub async fn start_discovery(
     device_id: String,
     device_name: String,
@@ -132,9 +134,8 @@ pub async fn start_discovery(
             Ok(sock) => break sock,
             Err(err) if attempt < 20 => {
                 attempt += 1;
-                crate::log(&format!(
-                    "discovery: 绑定 UDP {udp_port} 失败（{err}），100ms 后重试 {attempt}/20"
-                ));
+                // 重试细节仅 debug 保留；最终失败会以带 errno 的 Err 上抛并由调用方记录。
+                debug_log!("discovery: 绑定 UDP {udp_port} 失败（{err}），100ms 后重试 {attempt}/20");
                 tokio::time::sleep(std::time::Duration::from_millis(100)).await;
             }
             Err(err) => return Err(format!("绑定 UDP {udp_port} 失败: {err}")),
@@ -185,7 +186,8 @@ pub async fn start_discovery(
     #[cfg(not(target_os = "android"))]
     for iface in local_ipv4_ifaces() {
         if let Err(e) = udp.join_multicast_v4(group, iface) {
-            crate::log(&format!("discovery: 加入多播组失败({iface}): {e}"));
+            // 逐网卡加入失败不致命（默认接口已加入），细节只在 debug 构建输出。
+            debug_log!("discovery: 加入多播组失败({iface}): {e}");
         }
     }
 
@@ -312,7 +314,7 @@ pub async fn start_discovery(
                 let targets = android_announce_targets(udp_port);
                 if targets != last_targets {
                     last_targets = targets.clone();
-                    crate::log(&format!("discovery: android announce targets {targets:?}"));
+                    debug_log!("discovery: android announce targets {targets:?}");
                 }
                 for target in &targets {
                     let bytes = payload_ann.lock().await.clone();
@@ -361,7 +363,7 @@ pub async fn start_discovery(
             rx_packets_rx.fetch_add(1, Ordering::Relaxed);
             if rx_count < 20 {
                 rx_count += 1;
-                crate::log(&format!("discovery: rx {n}B from {from}"));
+                debug_log!("discovery: rx {n}B from {from}");
             }
             let msg = match serde_json::from_slice::<Announce>(&buf[..n]) {
                 Ok(m) => m,

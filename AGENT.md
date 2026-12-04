@@ -869,8 +869,10 @@ Win10 用 Acrylic、Win11 用 Mica，观感差别很大，`src/styles/materials.
 
 **实现**
 - gen/android/app/src/main/AndroidManifest.xml：声明 `<uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />`。
-- MainActivity.kt：PERM_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"；onCreate 与 onResume 调用 efreshLocalNetworkPermission()（API < 36 记 
-ot_required，否则按 checkSelfPermission 记 granted/denied 并写日志 ACCESS_LOCAL_NETWORK=...）；equestLocalNetworkPermissionIfNeeded() 在未授权时弹运行时授权。
+- MainActivity.kt：PERM_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"；onCreate 与 onResume 调用 
+efreshLocalNetworkPermission()（API < 36 记 
+ot_required，否则按 checkSelfPermission 记 granted/denied 并写日志 ACCESS_LOCAL_NETWORK=...）；
+equestLocalNetworkPermissionIfNeeded() 在未授权时弹运行时授权。
 - 状态经 LanPipeNativePlugin 的 localNetworkStatus 命令暴露，Rust 侧命令 android_local_network_status（桌面返回 
 ot_required），诊断页新增「本地网络权限」行：已授予 / 未授予（局域网收发会被系统拦截） / 无需。
 - crates/lanpipe-net/src/discovery.rs：公告与回执发送失败时，前 3 次打印 discovery: 公告发送失败 <target>: <err>（含 errno），便于直接看出权限/路由问题。
@@ -1071,3 +1073,121 @@ ot_required），诊断页新增「本地网络权限」行：已授予 / 未授
 - `artifacts\LanPipe_0.1.2_x64_zh-CN.msi` 4,481,024 B（SHA256 `20619522F6E33841ED9F1A9191BBC502314C46CBFB2021DB7CB3EA0395C1387F`）
 - `artifacts\LanPipe_0.1.2_x64-windows.exe` 10,674,688 B（SHA256 `333AE4167363EF70A6B0740D344E87F8FC0A9B3002A5E3D46471ABA3EFBB2850`）
 - `.msi.sig` 436 B、`latest.json` 868 B 已用开发密钥重签/生成。
+
+### 16.29 仓库清理与临时文件约定（2026-12-04）
+
+**背景**：仓库根目录曾长期堆积调试日志（`android-build*.log`、`check-win*.log`、`gradle-diag.log`、`android-pluginprobe.log`）、源码/工程备份（`*.bak`）、临时截图（`docs/**/_*.png`）与一个名字只由私有区字符构成的空目录；`.gitignore` 末尾 3 行还是 GBK/乱码。本次统一清理并补全忽略规则。
+
+**清理工具**
+- `tools\clean.ps1`：默认只清轻量构建缓存（`node_modules\.vite*`、`tools\__pycache__`、`gen\schemas`），**不动 `target\`**；`-All` 才删 `target\`、`target-linux\`、`dist\`、`dist-linux\`、`dist-bin\` 与 Tauri/Android 构建状态；`-Stale` 清根目录 `*.log`/`*.idsig`、未被 git 跟踪的 `*.bak`/`*.orig`、`docs` 下 `_*.png`、空标题目录；`-Artifacts` 清空 `artifacts\` 内容（保留目录）；`-DryRun` 只演练。脚本不删 `.git`、源码、锁文件、`.keys\`、`artifacts\` 目录本身；大目录删除必须显式 `-All`，避免打断并行构建。
+- `tools\clean-check.ps1`：提交前检查，列出未被 `.gitignore` 覆盖的临时/缓存文件、未被忽略的缓存目录、被跟踪的日志/备份，发现问题非零退出。
+
+**约定**
+- 根目录不再保留任何调试日志；需要留档的构建日志放 `target\` 或 `docs/mobile\`（如被文档引用的 `docs/mobile/build-android.log`），不要放仓库根目录（`*.log` 已被忽略）。
+- 不提交 `*.log`、`*.bak`、`*.orig`、`*.idsig`、`_*.png`、`target\`、`dist*\`、`artifacts\`、`.keys\`。
+- 正式截图（`docs/screenshots`、`docs/ui`）必须与文档引用同步：删除图片前先 `git grep` 确认无引用；新增截图命名不要以 `_` 开头。
+- 临时/调试产生的备份文件不允许留在仓库；确需保留的请移出版本库。
+
+### 16.30 日志分级约定（2026-12-04）
+
+**目标**：debug 构建保留完整排障日志，release 构建只写关键日志且不为详细日志产生 I/O 开销；Android 真机 release 日志仍能定位发现/传输问题。
+
+**release 关键日志（始终输出）**
+- 启动与版本/实例/端口偏移、设置加载结果、`setup: net started|failed`。
+- 网络层：`discovery: recv loop started`、`net: discovery ready`、`net: receiver ready`、`net: local ipv4 ...`（本机地址/接口摘要）。
+- 错误与回退：所有绑定/发送/接收失败原因（含 `errno`/`os error`）、`config.json` 解析回退、PANIC + backtrace、tray/窗口/材质失败原因。
+- 会话与 peer：peer up/down、发送/接收失败原因、取消原因。
+- Android 专用：多播接口选择、未找到 Wi-Fi 网卡、公告/回执发送失败前 3 次（带 errno）、net start watchdog。
+
+**debug-only 详细日志（release 不输出、不求值参数）**
+- 网络层：逐包 `discovery: rx {n}B from`、逐网卡多播加入失败、UDP 绑定重试（attempt n/20）、Android 每轮 announce targets 变化。
+- 桌面端：CLI 自测逐文件进度、`page_load`、`setup: tray ok`、`backdrop: {name} applied`、移动端 `net task running`。
+- 前端：`console.warn` 只在 `import.meta.env.DEV` 输出（release 仍用 toast 展示用户可见错误）。
+- Kotlin：业务代码统一 `Log.i`/`Log.w`（当前 24 + 28 处，无 `Log.v/d`）；Tauri 自动生成的 `generated/Logger.kt` 自带 `BuildConfig.DEBUG` 门控，勿手改。
+
+**实现**
+- `crates/lanpipe-net/src/lib.rs`、`apps/desktop/src-tauri/src/lib.rs` 各定义内部 `debug_log!` 宏：`#[cfg(debug_assertions)]` → `log(&format!(...))`；`#[cfg(not(debug_assertions))]` → 空块（release 既不求值也不写日志）。
+- 仅被 debug 日志使用的变量在 release 会触发 `unused_variables`：相关函数加 `#[cfg_attr(not(debug_assertions), allow(unused_variables))]` 并注释原因。
+- 新增日志先分级：排障细节用 `debug_log!`，release 必需用 `log(...)`；禁止把逐包/逐文件日志写成 `log`。
+
+**临时开启详细日志**
+- 直接跑 debug 构建：`cargo run -p lanpipe`、`npm run tauri dev`；CLI 用 `cargo build -p lanpipe-cli` 后 `target\debug\lanpipe-cli.exe recv ...`。
+- 日志位置：桌面 `%TEMP%\LanPipe\lanpipe.log`、Android `Android/data/com.lanpipe.desktop/files/lanpipe.log`；CLI 未注册 logger 回调时写 stderr。
+- 已装 release 包、无法换包时：本地临时把目标站点 `debug_log!` 改回 `log(...)` 重编译（仅排障，勿提交）。
+
+**验证**（2026-12-04）
+- 命令：`cargo test --workspace --all-targets`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo check -p lanpipe`、`npm run build` 全绿（`CARGO_PROFILE_DEV_DEBUG=0`，TEMP/TMP 指向 `target\tmp`）。
+- release 日志量（CLI recv 空闲 10s + send 3 个 4B 文件，Windows）：修改前 recv.stderr 22 行（1 行逐网卡加入失败 + 1 行 `recv loop started` + 20 行逐包 `rx`），修改后 1 行（仅 `recv loop started`）；send.stderr 前后均 0 行；传输结果不变（`RECEIVED files=3 bytes=18`）。
+- 同一 recv 命令用 debug 构建跑 8s：stderr 22 行（1 行加入失败 + 1 行 recv loop + 20 行逐包 `rx`），详细日志按预期只在 debug 出现。
+### 16.31 一键构建命令与产物（2026-12-04）
+
+**背景**：`build.bat` 原为 357 行交互菜单 + `tools\package.ps1 -Bundles` 组合参数，入口分散；Android 产物未签名、MSI 需额外手工签名。本次重构为「动作命令」式入口 `build.bat <命令>`，统一产物命名并集中输出到 `artifacts\`；Android debug/release 都由 SDK build-tools 的 zipalign + apksigner（debug keystore）签名；`msi` 自动生成 `.msi.sig` 与 `latest.json`。
+
+**入口与命令**
+- `build.bat` 只是薄封装：`chcp 65001` → `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\package.ps1 %*`，并把 `%ERRORLEVEL%` 原样透传（便于 CI/脚本判断）。
+- 命令：`clean`（清缓存并清空 artifacts 旧产物，保留目录）、`windows`、`linux`（静态 CLI + WSL 桌面）、`android-debug`、`android-release`、`msi`（含签名与 latest.json）、`all`（windows → msi → linux → android-debug → android-release，失败即停）。
+- 无参数或 `help` 打印中文命令菜单。
+- 保留参数：`-SkipFrontend`（跳过前端构建，要求 `dist\index.html` 已存在）、`-Version <版本>`（默认读 `apps\desktop\src-tauri\tauri.conf.json`）、`-Clean`（构建前清理）、`-OutDir`（默认 `artifacts`）、`-Publish` / `-Url` / `-Notes`（MSI 签名与更新源）；旧 `-Bundles msi,exe` 用法仍兼容。
+
+**产物命名**
+| 命令 | 产物（`artifacts\`） |
+| --- | --- |
+| `windows` | `LanPipe_<version>_x64-windows.exe` |
+| `msi` | `LanPipe_<version>_x64_zh-CN.msi` + `.msi.sig` + `latest.json` |
+| `linux` | `lanpipe-cli_<version>_x86_64-linux`（static musl）、`LanPipe_<version>_x86_64-linux`（桌面，WSL 构建） |
+| `android-debug` | `LanPipe_<version>_arm64-android-debug.apk`（zipalign + apksigner 签名） |
+| `android-release` | `LanPipe_<version>_arm64-android.apk`（release 构建；本地仍用 debug keystore 签名） |
+
+**环境变量自动设置**（`package.ps1` 内部，无需手工 export）
+- `ANDROID_HOME` / `ANDROID_SDK_ROOT` = `F:\Android\android-sdk`（可回退 `%LOCALAPPDATA%\Android\Sdk`）
+- `NDK_HOME` = `...\ndk\30.0.14904198`（缺失时取 `ndk\` 下最高版本）
+- `JAVA_HOME` = `C:\Program Files\Java\jdk-17`
+- `CARGO_HOME` / `GRADLE_USER_HOME` / `ANDROID_USER_HOME` / `TEMP` / `TMP` 指向 `F:\Projects\.lanpipe-build\{cargo-home,gradle-home,android-home,tmp}`
+- build-tools 自动取最高版本（要求同时存在 `zipalign.exe` 与 `apksigner.bat`）；缺项时给出中文可读错误。
+
+**实现要点**
+- 版本号唯一来源 `apps\desktop\src-tauri\tauri.conf.json`：`Get-Content -Raw -Encoding UTF8` + `ConvertFrom-Json`，禁止硬编码。
+- 编码：所有 `.ps1` 保存为 **UTF-8 with BOM**（PowerShell 5.1 读无 BOM 中文脚本会按 ANSI 解析出乱码/语法错）；`latest.json` 必须 UTF-8 **无** BOM（供 updater 解析）。
+- `$ErrorActionPreference = 'Continue'` + 统一 `Invoke-Native` 包装：显式检查 `$LASTEXITCODE`，避免 PS5.1 把 vite/cargo/gradle 写 stderr 当成 `NativeCommandError` 而误判失败（实测外层 `2>&1` 捕获仍会打印该文本，但脚本不中断、退出码正确）。
+- 删除重试：`Remove-PathWithRetry` 对 `target` 等目录最多重试 3 次（杀毒/索引器瞬时占用会报 `Access to the path ... is denied`）。
+- `tools\build-linux.ps1 -Command cli|desktop|bundle|deps`：CLI 用 `x86_64-unknown-linux-musl` + rust-lld（`-C link-self-contained=yes -C linker-flavor=ld.lld`），host triple 从 `rustc -vV` 推导；桌面经 WSL（`-Distro` 可选，自动匹配 Ubuntu/lanpipe），WSL 不可用时 **exit 3**，`package.ps1` 据此只完成 CLI 并提示安装方式；WSL 内结果经 rsync 直接写回宿主 `dist-linux\`。
+- `tools\publish-release.ps1`：同样 EAP=Continue + 显式退出码；用 `npx tauri signer sign` 生成 `.msi.sig`，并写 `latest.json`（version/notes/pub_date/platforms.windows-x86_64）。
+
+**实测（2026-12-04，v0.1.2；Windows + WSL2 `lanpipe-build`；node v22.15.1、cargo 1.100.0、JDK 17.0.12、build-tools 37.0.0、NDK 30.0.14904198）**
+
+| 步骤 | 耗时 | 产物 | 大小（字节） | SHA256 |
+| --- | --- | --- | --- | --- |
+| `clean`（首次，失败） | 7.3s | — | — | 首次因 `target` 内 DLL 被瞬时占用失败，已加删除重试 |
+| `clean`（第二次） | 7.8s | — | 释放约 2.14 GB，artifacts 原不存在 | — |
+| `windows` | 447.4s | `LanPipe_0.1.2_x64-windows.exe` | 10,672,640 | `859ec3f50d8db8dacc0a5fe9ab25566fb11f72718347c9d9ffffb2887f38c371` |
+| `msi` | 360.6s（步骤 359.6s） | `LanPipe_0.1.2_x64_zh-CN.msi` | 4,476,928 | `f79696b5e38177ec2a28a1f641a2aa5074b67db26fe4959117b9d69a098e6fce` |
+|  |  | `.msi.sig` | 436 | `7c887eb4c02d07e33b3b314e92ec15c56e033152ce7bddf385a525499860fe70` |
+|  |  | `latest.json` | 882 | `6a58fa2b24f8f870da583e8f5c3ee5b4e18db252068e698a467fe0f1b311d765` |
+| `linux` | 294.1s（CLI 2.4s 增量 + WSL 桌面 289s） | `lanpipe-cli_0.1.2_x86_64-linux` | 1,110,448 | `8656ec2be57470d21447af5066df74619ac95d2bec0390732d6460084c5d7cf9` |
+|  |  | `LanPipe_0.1.2_x86_64-linux` | 8,728,152 | `9e91b05964649c3b8fe533f1e4e3ff6502d77eb82f2f4414d5dd9817e9407dcc` |
+| `android-debug` | 238.6s | `LanPipe_0.1.2_arm64-android-debug.apk` | 179,257,841 | `6dd2b349ffaf3910a4748b2fe1a206a9d670fc5b1660bef12bc4b79c7a0377b6` |
+| `android-release` | 321.2s | `LanPipe_0.1.2_arm64-android.apk` | 8,396,009 | `fa36c6ed6c1ce61e02f3a8fd6d0b534b9f8ce72383593acbf7fd2c7885f7efb5` |
+| `clean`（最终） | 33.0s | — | 释放约 11.35 GB；`artifacts` 清空 10 项（204.22 MB），目录保留 | 清空前后：10 个文件/214,137,102 B → 0 个/0 B |
+
+- apksigner 会在 APK 旁生成 `.idsig`（debug 1,418,627 B、release 75,139 B），随产物保留但不提交。
+- debug APK 体积大（170.95 MB）是 aarch64 debug 未裁剪 + universal 包所致；正常侧载用 release 包（8.01 MB）。
+- `build.bat all` 未整体跑一遍（各子命令已逐一验证；`all` 仅按序调用并汇总）。
+
+**注意/限制**
+- `android-release` 虽是 release 构建，但本地流程仍用 `%USERPROFILE%\.android\debug.keystore` 签名，**仅供安装测试，不能用于应用商店**；正式发布应在 CI 用正式 keystore 并配置 Gradle signingConfig。
+- `build.bat linux` 的桌面二进制依赖 WSL 内已有的 Rust/Node 工具链（`tools\build-linux.sh deps` 可安装依赖）；首次 `npm ci` / `cargo` 编译较慢。
+- `clean` 会删除 `target\`、`dist*\`、`gen\android` 构建目录与 `artifacts\` 内容，执行前确认没有并行的 cargo/tauri/gradle 构建（本次曾导致他人 release 构建失败，已确认并重跑）。
+- 前端必须先构建（`frontendDist = ../../../dist`）；所有命令默认构建前端，只有显式 `-SkipFrontend` 才复用现有 `dist\`。
+
+### 16.32 推送前检查与定时清理（2026-12-04）
+
+**推送前检查（pre-push 钩子）**
+- 新增 `.githooks/pre-push`：调用 `tools/clean-check.ps1`，发现未被 `.gitignore` 覆盖的临时/缓存文件（`*.log`、`*.bak`、`docs` 下 `_*.png`、`node_modules/.vite` 等）时以非零退出、阻止推送。
+- 启用方式（每份 clone 一次）：`git config core.hooksPath .githooks`。本机已启用。
+- 跳过钩子（仅确需时）：`git push --no-verify`。
+
+**定时清理**
+- 新增 `tools/install-clean-task.ps1`：注册 Windows 计划任务 `LanPipe Clean Stale`，每周日 03:30 执行 `tools\clean.ps1 -Stale`（只清临时日志/未跟踪备份/docs 临时图/空标题目录，不删 `target`、不动已跟踪文件）。
+- 参数：`-TaskName`、`-Day`（`SUN`…`SAT` 或英文全称）、`-Time`、`-Remove`。
+- 本机已注册（`schtasks /Query /TN "LanPipe Clean Stale" /V /FO LIST` 可见，Next Run Time 2026/12/6 03:30）。
+- 去敏范围：`.keys/`、`artifacts/*.msi`/`sig`/`latest.json`、`*.log`、`dist-bin`、`target` 均在 `.gitignore` 内；提交前 `clean-check.ps1` 复查。

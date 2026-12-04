@@ -72,7 +72,7 @@ npm run build
 cargo build --release --features custom-protocol -p lanpipe
 ```
 
-产物为 `target\release\lanpipe.exe`。也可以运行仓库根目录的 `build.bat`，按菜单提示完成构建，脚本会把可执行文件部署到 `%LOCALAPPDATA%\Programs\LanPipe\LanPipe.exe` 并复制到 `dist-bin\`。
+产物为 `target\release\lanpipe.exe`。也可以运行 `build.bat windows` 一键构建，产物复制到 `artifacts\LanPipe_<version>_x64-windows.exe`；全部命令见 §10.2。
 
 发布构建必须带 `--features custom-protocol`；缺少该 feature 时程序会尝试加载开发服务器地址，表现为空白窗口。开发调试使用 `npm run dev` 配合 `cargo run -p lanpipe`（不带该 feature）。
 
@@ -88,7 +88,7 @@ cargo build --release --features custom-protocol -p lanpipe
 | 平台 | 形态 | 状态 | 入口 |
 | --- | --- | --- | --- |
 | Windows 10/11 | 桌面 GUI（MSI / 独立 exe） | 已验证（测试环境为 Server 2022） | 本文 §3 |
-| Windows ARM64 | 交叉编译 | 构建脚本支持，运行未验证 | `build.bat` 交叉编译项 |
+| Windows ARM64 | 交叉编译 | 未验证；暂无 `build.bat` 一键入口，可手动 `cargo build --release --target aarch64-pc-windows-msvc` | — |
 | Linux（WSL2 Ubuntu 24.04） | CLI（静态 / musl） | 已在测试中验证；可从 Windows 交叉编译 | [docs/INSTALL.md](docs/INSTALL.md) §2.1 |
 | Linux 桌面 | GUI（单文件二进制） | WSLg 中构建、启动、中文渲染已验证 | [docs/INSTALL.md](docs/INSTALL.md) §2.2 |
 | macOS | GUI（app / dmg） | 未验证 | [docs/INSTALL.md](docs/INSTALL.md) §3 |
@@ -100,6 +100,10 @@ cargo build --release --features custom-protocol -p lanpipe
 ### Android 构建
 
 Android 端复用同一套 Rust 传输核心与前端，界面按 Fluent 2 观感重排为底部 5 项导航，桌面专属元素（标题栏、托盘、材质、防火墙、自动更新）在移动端隐藏。构建需要 JDK 17、Android SDK（compileSdk 37 / minSdk 24）与 NDK：
+
+一键构建（推荐）：`build.bat android-debug` 或 `build.bat android-release`；产物复制到 `artifacts\`（debug 为 `LanPipe_<version>_arm64-android-debug.apk`，release 为 `LanPipe_<version>_arm64-android.apk`）。脚本会自动定位 Android SDK/NDK/JDK，取最高版本 build-tools 执行 zipalign，并用 `%USERPROFILE%\.android\debug.keystore` 签名。
+
+手动构建：
 
 ```powershell
 cd apps/desktop/src-tauri
@@ -279,12 +283,27 @@ cargo build --release --features custom-protocol -p lanpipe
 cargo test                  # 工作区全部测试
 cargo test -p lanpipe-net   # 协议与传输端到端测试
 cargo clippy --workspace --all-targets -- -D warnings
-build.bat package           # 本地打包（默认 msi,exe），产物统一输出到 artifacts/
-build.bat test              # 代码门禁：cargo test + clippy
 node tools/check-i18n.mjs   # 校验 i18n key 使用情况
 ```
 
-Linux 构建（原生 Linux / WSL / 容器 / CI 通用）：
+一键构建入口是仓库根目录的 `build.bat`（内部转发到 `tools/package.ps1`）；无参数运行会打印命令菜单：
+
+```powershell
+build.bat                 # 打印命令菜单
+build.bat clean           # 清构建缓存并清空 artifacts\ 旧产物（保留目录本身）
+build.bat windows         # Windows 独立 exe
+build.bat linux           # Linux 静态 CLI + 桌面二进制（桌面部分走 WSL）
+build.bat android-debug   # Android debug APK（aarch64，debug keystore 签名）
+build.bat android-release # Android release APK（未签名构建 + debug keystore 签名，仅供测试）
+build.bat msi             # MSI 安装包 + .msi.sig + latest.json
+build.bat all             # 依次执行 windows -> msi -> linux -> android-debug -> android-release
+```
+
+命令大小写不敏感；任一命令失败时退出码非 0，`all` 失败即停。可选参数：`-SkipFrontend` 跳过前端构建（要求 `dist\` 已是最新）；`-Version <ver>` 仅用于核对版本（产物版本始终读取 `apps/desktop/src-tauri/tauri.conf.json`）；`-Url <url>`、`-Notes <text>` 写入 `latest.json`；`-Clean` 构建前先执行一次清理；旧用法 `-Bundles msi,exe,linux,android` 仍然可用。
+
+Android 命令会自动设置 `ANDROID_HOME` / `ANDROID_SDK_ROOT` / `NDK_HOME` / `JAVA_HOME` / `CARGO_HOME` / `GRADLE_USER_HOME` / `ANDROID_USER_HOME` / `TEMP` 等环境变量（默认查找 `F:\Android\android-sdk`、`C:\Program Files\Java\jdk-17`，构建缓存放在仓库外的 `F:\Projects\.lanpipe-build`），缺失时给出可读错误。
+
+Linux 构建也可直接在 Linux/WSL 中使用 `tools/build-linux.sh`：
 
 ```bash
 bash tools/build-linux.sh deps      # 检查依赖
@@ -292,9 +311,9 @@ bash tools/build-linux.sh cli       # 静态 CLI -> dist-linux/lanpipe-cli
 bash tools/build-linux.sh desktop   # 桌面程序 -> dist-linux/lanpipe
 ```
 
-Windows 上可用 `tools/build-linux.ps1`：`-Command cli` 直接交叉编译静态 CLI（rust 自带 lld，不需要 WSL）；`desktop`/`bundle`/`deps` 经 WSL 执行。
+Windows 上 `build.bat linux` 先调用 `tools/build-linux.ps1 -Command cli`（rust-lld + musl 交叉编译，不需要 WSL），再调用 `-Command desktop` 经 WSL 构建桌面二进制；WSL 不可用时会明确提示并只完成 CLI。
 
-**产物统一目录**：`tools/package.ps1` 把所有最终文件复制到仓库根目录 `artifacts\`（已在 `.gitignore` 中忽略），命名固定为：
+**产物统一目录**：所有最终文件复制到仓库根目录 `artifacts\`（已在 `.gitignore` 中忽略），命名固定为：
 
 | 产物 | 文件名 |
 | --- | --- |
@@ -303,19 +322,15 @@ Windows 上可用 `tools/build-linux.ps1`：`-Command cli` 直接交叉编译静
 | Windows 独立 exe | `LanPipe_<version>_x64-windows.exe` |
 | Linux 桌面二进制 | `LanPipe_<version>_x86_64-linux` |
 | Linux 静态 CLI | `lanpipe-cli_<version>_x86_64-linux` |
-| Android APK | `LanPipe_<version>_arm64-android-debug.apk` |
+| Android debug APK | `LanPipe_<version>_arm64-android-debug.apk` |
+| Android release APK | `LanPipe_<version>_arm64-android.apk` |
 | 更新清单 | `latest.json` |
 
-```powershell
-powershell -File tools\package.ps1                      # 默认 msi,exe
-powershell -File tools\package.ps1 -Bundles all -Clean   # 全部产物，先清空 artifacts
-powershell -File tools\package.ps1 -Bundles msi,linux,android
-```
-
+MSI 由 `tauri build --bundles msi` 生成，随后自动调用 `tools/publish-release.ps1` 生成 `.msi.sig` 与 `latest.json`（开发签名密钥 `.keys\lanpipe-updater.key`，口令 `lanpipe-dev-key`；默认下载地址为 `https://github.com/MoChen2749/LanPipe/releases/download/v<version>/LanPipe_<version>_x64_zh-CN.msi`，可用 `-Url` 覆盖）。Android release APK 使用 debug keystore 签名，只能用于安装测试，不能用于应用商店发布。
 
 Windows 上若 `cargo test` 报 MSVC `D8050`（编译 ring 时无法写入调试记录），先设置 `$env:CARGO_PROFILE_DEV_DEBUG=0` 再跑测试；CI 已默认设置该变量。
 
-前端必须先构建：`frontendDist` 指向 `dist/`，直接执行 cargo 构建会得到旧的或缺失的前端产物。
+前端必须先构建：`frontendDist` 指向 `dist/`，直接执行 cargo 构建会得到旧的或缺失的前端产物；`build.bat` 的各命令默认都会先构建前端。
 
 ### 10.3 调试与本地验收
 
@@ -323,11 +338,10 @@ Windows 上若 `cargo test` 报 MSVC `D8050`（编译 ring 时无法写入调试
 - 同机双实例自测：`--instance b`，配置目录为 `%APPDATA%\LanPipe-b`；首次生成配置时 TCP 端口整体 +10，UDP 不变。
 - 界面截图：以 `LANPIPE_CDP=9333` 启动应用，再运行 `node tools/ui-shot.mjs 9333 shot.png [navIndex]`（`navIndex` 0–4 对应发送、接收、历史、诊断、设置；`--tall` 截整页、`--mobile` 截 390×844）。
 - 材质调试：`LANPIPE_BACKDROP=mica|acrylic|none`、`LANPIPE_TRANSPARENCY=force`。
-- 一条命令打包：`build.bat package`（= `tools/package.ps1`，默认产物 MSI + 独立 exe，全部复制到 `artifacts\` 并打印大小与 SHA256）。
-- 打包并生成更新清单：`build.bat package publish`（需先设置 `LANPIPE_RELEASE_URL`，额外调用 `tools/publish-release.ps1` 生成 `artifacts\latest.json`）。
-- 单独打包：`powershell -NoProfile -ExecutionPolicy Bypass -File tools\package.ps1 -Bundles msi,exe,linux,android`（`-SkipFrontend` 跳过前端构建；`-OutDir` 指定输出目录；`-Clean` 先清空旧产物）。
-- 首次打包会自动下载 WiX 到 `%LOCALAPPDATA%\tauri`；cargo 需在 PATH 中（`%USERPROFILE%\.cargo\bin`）。
-- 发布：`tools/publish-release.ps1` 生成 `.sig` 与 `latest.json`，签名密钥由 `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` 提供。
+- 构建调试：只想重新打包而不重建前端时加 `-SkipFrontend`；单独构建某个平台用 `build.bat <命令>`；结束时会打印每个产物的大小与 SHA256。
+- 首次 MSI 打包会自动下载 WiX 到 `%LOCALAPPDATA%\tauri`，cargo 需在 PATH 中（`%USERPROFILE%\.cargo\bin`）。
+- 发布：`build.bat msi` 已内置签名与 `latest.json` 生成；CI 发布流程通过 `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` 提供密钥。
+- 清理临时文件与构建缓存：见 §10.7；`build.bat clean` 会清空 `artifacts\` 与 `target\` 等大目录，执行前先确认没有 cargo/tauri 构建在进行。
 
 ### 10.4 持续集成
 
@@ -346,6 +360,17 @@ Windows 上若 `cargo test` 报 MSVC `D8050`（编译 ring 时无法写入调试
 - 设置项集中在 `apps/desktop/src-tauri/src/settings.rs`，不散落在命令层。
 - 文案统一走 `t()`，资源位于 `public/i18n/zh-CN.xml`；新增 key 后运行 `node tools/check-i18n.mjs`。
 - 生产构建必须启用 `custom-protocol` feature。
+
+### 10.7 清理临时文件与构建缓存
+
+- 提交前检查：`powershell -ExecutionPolicy Bypass -File tools\clean-check.ps1`，发现未被 `.gitignore` 覆盖的临时/缓存文件时会列出并非零退出。
+- 只演练：`powershell -ExecutionPolicy Bypass -File tools\clean.ps1 -DryRun`（默认轻量缓存；加 `-All` 可查看全部构建缓存的删除范围）。
+- 默认只清轻量构建缓存（Vite 缓存、`tools\__pycache__`、`gen\schemas`），不动 `target\`；清理全部构建缓存（`target\`、`dist\`、Android 构建状态等）用 `-All`，执行前先确认没有 `cargo` / `tauri` 构建在进行。
+- 清理临时残留用 `-Stale`：根目录 `*.log`、未被跟踪的 `*.bak` / `*.orig`、docs 下临时图（`_*.png`）、空标题目录；正式截图（`docs/screenshots`、`docs/ui`）不受影响。
+- 清空 `artifacts\` 下的打包产物用 `-Artifacts`（保留目录本身）。
+- 脚本不会删除 `.git`、源码、锁文件、`.keys\`，也不会删除 `artifacts\` 目录本身；命令细节见 [CONTRIBUTING.md](CONTRIBUTING.md) 的「清理」一节。
+- 推送前自动检查：仓库自带 `.githooks\pre-push`，启用一次 `git config core.hooksPath .githooks` 后，`git push` 会先跑 `clean-check.ps1`，工作区有应清理/应忽略的文件时阻止推送。
+- 定时清理（可选）：`powershell -ExecutionPolicy Bypass -File tools\install-clean-task.ps1` 注册 Windows 计划任务，每周日 03:30 执行 `clean.ps1 -Stale`；卸载用同脚本加 `-Remove`。
 
 ## 11. 许可证
 

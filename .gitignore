@@ -1,63 +1,82 @@
-# 构建产物
+# ==== 构建产物（可由源码重新生成，不提交）====
 /dist/
 /dist-bin/
+/dist-linux/
 /target/
-/apps/desktop/src-tauri/target/
 /target-linux/
+/apps/desktop/src-tauri/target/
 /apps/desktop/src-tauri/gen/schemas/
+/.lanpipe-build/
+
+# Tauri / Android 生成工程的构建状态（gen/android 骨架随仓库，构建产物不入库）
 /apps/desktop/src-tauri/gen/android/.gradle/
 /apps/desktop/src-tauri/gen/android/build/
 /apps/desktop/src-tauri/gen/android/app/build/
+/apps/desktop/src-tauri/gen/android/buildSrc/.gradle/
+/apps/desktop/src-tauri/gen/android/buildSrc/build/
+/apps/desktop/src-tauri/gen/android/.kotlin/
 /apps/desktop/src-tauri/gen/android/local.properties
 /apps/desktop/src-tauri/gen/android/.tauri/
 /apps/desktop/src-tauri/gen/android/tauri.settings.gradle
 /apps/desktop/src-tauri/gen/android/app/src/main/assets/
 
-# 依赖
+# 构建缓存中间目录
+/target/tmp/
+/target/bench/
+/node_modules/.vite/
+/node_modules/.vite-temp/
+/tools/__pycache__/
+
+# ==== 依赖 ====
 node_modules/
 npm-debug.log*
 pnpm-debug.log*
 yarn-error.log*
 
-# Rust
+# ==== Rust ====
 **/*.rs.bk
 *.pdb
 
-# 安装包 / 签名 / 更新清单（由 CI 或 tools/package.ps1 生成）
+# ==== 安装包 / 签名 / 更新清单（由 CI 或 tools/package.ps1 生成）====
 *.msi
 *.msi.sig
+*.idsig
 latest.json
+/artifacts/
 
-# 密钥（绝不入库）
+# ==== 密钥（绝不入库）====
 /.keys/
 
-# 本地配置 / 临时数据
+# ==== 本地配置 / 临时数据 ====
 *.local.json
 /.wv2/
 *.log
-build-*.log
-target/installer-test/
+/android-build*.log
+/check-win*.log
+/gradle-diag.log
+/android-pluginprobe.log
+/build-*.log
 
-# 编辑器
+# ==== 编辑器 ====
 .vscode/
 .idea/
 *.swp
 
-# 系统
+# ==== 系统 ====
 .DS_Store
 Thumbs.db
 
-# Python（图标/线框工具）
+# ==== Python（图标 / 线框工具）====
 __pycache__/
 *.pyc
 
-# 文档调试图（保留 docs/screenshots、docs/ui）
+# ==== 文档临时图 / 调试产物（保留 docs/screenshots、docs/ui 正式截图）====
 docs/_*.png
 docs/tmp/
-
-# Linux ��������
-/dist-linux/
-
-# ������tools/package.ps1 �����
-/artifacts/
+docs/screenshots/_*.png
 docs/mobile/_*.png
+
+# ==== 源码 / 工程备份（历史脚本误产物，不入库）====
+*.bak
+*.orig
+/tools/*.bak
