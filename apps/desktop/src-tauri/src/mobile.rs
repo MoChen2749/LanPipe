@@ -400,6 +400,29 @@ pub async fn android_public_download_dir(_app: tauri::AppHandle) -> Result<Strin
     Err("android_public_download_dir: 仅在 Android 可用".into())
 }
 
+/// Android 系统设备名（「设置 → 关于本机」里的手机名称），用于默认显示名。
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub async fn android_device_name(app: tauri::AppHandle) -> Result<String, String> {
+    use tauri::Manager as _;
+    #[derive(serde::Deserialize)]
+    struct Resp {
+        name: String,
+    }
+    let handle = app.state::<NativeBridge>().inner().handle.clone();
+    let resp: Resp = handle
+        .run_mobile_plugin_async::<Resp>("deviceName", ())
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(resp.name)
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+pub async fn android_device_name(_app: tauri::AppHandle) -> Result<String, String> {
+    Err("android_device_name: 仅在 Android 可用".into())
+}
+
 /// SAF 多选文件：返回拷贝到 `cacheDir/imports/<ts>/` 后的绝对路径。
 #[cfg(target_os = "android")]
 #[tauri::command]

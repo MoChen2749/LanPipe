@@ -1,5 +1,5 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import { api, type PeerView } from "./api/tauri";
+import { api, type AppConfig, type PeerView } from "./api/tauri";
 import {
   applyTransferEvent,
   getState,
@@ -36,7 +36,29 @@ export async function loadBootstrap(): Promise<void> {
   setSettings(settings);
   setLocal(local);
   setConfigPath(configPath);
+  if (isAndroid) await adoptAndroidDeviceName(settings);
   await refreshPeers();
+}
+
+/**
+ * Android 默认显示名：优先取手机「设置 → 关于本机」里的设备名（用户可改），
+ * 桌面端仍用 COMPUTERNAME。仅在当前名称还是兜底默认值时才覆盖，避免覆盖用户自定义名。
+ */
+async function adoptAndroidDeviceName(settings: AppConfig): Promise<void> {
+  const current = settings.displayName.trim();
+  if (current && current !== "LanPipe-Device" && current !== "lanpipe-device") return;
+  try {
+    const name = (await api.androidDeviceName()).trim();
+    if (!name) return;
+    await api.saveSettings({ ...settings, displayName: name });
+    const latest = getState().settings;
+    if (latest) setSettings({ ...latest, displayName: name });
+    const local = getState().local;
+    if (local) setLocal({ ...local, name });
+    await api.restartNet();
+  } catch {
+    // 取不到设备名时保持默认，不阻塞启动
+  }
 }
 
 export async function refreshPeers(): Promise<void> {
@@ -148,6 +170,23 @@ export async function pickFolder(): Promise<void> {
   await stagePaths(Array.isArray(picked) ? picked : [picked]);
 }
 
+/** 发送开始时先用暂存统计填总量，避免进度事件到达前显示 0/0。 */
+function stagedTotals(state: ReturnType<typeof getState>): { files: number; bytes: number } {
+  let files = 0;
+  let bytes = 0;
+  for (const path of state.staged) {
+    const detail = state.stagedDetail[path];
+    if (detail) {
+      files += detail.files;
+      bytes += detail.bytes;
+    }
+  }
+  if (files === 0 && state.stagedSummary) {
+    files = state.stagedSummary.files;
+    bytes = state.stagedSummary.bytes;
+  }
+  return { files, bytes };
+}
 export async function sendTo(peer: PeerView): Promise<void> {
   const state = getState();
   if (state.staged.length === 0) {
@@ -155,6 +194,7 @@ export async function sendTo(peer: PeerView): Promise<void> {
     return;
   }
   const name = peer.name || peer.shortId;
+  const totals = stagedTotals(state);
   try {
     await api.startSend(peer.addr, state.staged, state.settings?.transfer.streams);
   } catch (err) {
@@ -168,9 +208,9 @@ export async function sendTo(peer: PeerView): Promise<void> {
     peerName: name,
     rootName: state.staged.map((p) => baseName(p)).join("、"),
     filesDone: 0,
-    filesTotal: 0,
+    filesTotal: totals.files,
     bytesDone: 0,
-    bytesTotal: 0,
+    bytesTotal: totals.bytes,
     startedAt: Date.now(),
     updatedAt: Date.now(),
     speed: 0,
@@ -186,6 +226,7 @@ export async function sendToAddr(addr: string): Promise<void> {
     toast(t("toast.needContent"));
     return;
   }
+  const totals = stagedTotals(state);
   try {
     await api.startSend(addr, state.staged, state.settings?.transfer.streams);
   } catch (err) {
@@ -198,9 +239,9 @@ export async function sendToAddr(addr: string): Promise<void> {
     peerName: addr,
     rootName: state.staged.map((p) => baseName(p)).join("、"),
     filesDone: 0,
-    filesTotal: 0,
+    filesTotal: totals.files,
     bytesDone: 0,
-    bytesTotal: 0,
+    bytesTotal: totals.bytes,
     startedAt: Date.now(),
     updatedAt: Date.now(),
     speed: 0,

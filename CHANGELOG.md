@@ -10,8 +10,12 @@
 
 ### 修复
 
+- 修复发送进度更新导致界面闪烁、悬停态丢失：发送/接收视图改为构建一次后就地更新，不再每 200ms 重建 DOM。
+- 修复「停止发送」按钮点击无效（节点在 mousedown 与 click 之间被重建，click 未派发）。
+- 修复接收页横幅与停止按钮在不应显示时仍可见（`[hidden]` 被组件 `display` 覆盖，新增全局 `[hidden] { display: none !important; }`）。
+- 发送开始时用暂存统计预填文件数与总字节，避免进度事件到达前显示 0/0。
+- Android 设备名改为读取系统手机名称（`Settings.Global.DEVICE_NAME` → 蓝牙名 → 机型），仅在显示名为空或仍为默认值时覆盖。
 - 接收文件直接写入设定的保存目录，不再额外生成 `LanPipe-<时间戳>` 会话目录；「保存到下载/文件夹」只导出本次接收的文件。
-
 - 传输时界面反复闪烁：入场动画在每次进度重绘时重复播放；改为入场只播一次，并合并按帧通知、保留滚动位置。
 
 ### 新增
@@ -19,30 +23,13 @@
 - 停止发送/接收：发送页与接收页卡片头新增「停止发送」「停止接收」（破坏性样式），停止后保留 `.lp-part` 与 journal、可断点续传；接收卡片显示「已停止」并提示对方重发可续传。
 - 逐文件进度：发送页待发送区每个条目行底显示 2px 进度条（Android 3px），实时反映该文件已传字节/总字节；新增 `fileProgress` 事件（同文件 ≥120ms 节流）。
 - Android 客户端：复用 Rust 传输核心与前端，Fluent 2 观感 + 底部 5 项导航；系统文件选择器（SAF）多选文件/目录后拷贝到缓存再发送；前台服务、通知权限、多播锁、edge-to-edge 与系统返回键适配。
-- 打包产物统一目录：`tools/package.ps1` 支持 `-Bundles msi,exe,linux,android,portable,all`，所有最终文件复制到仓库根目录 `artifacts/` 并按 `<应用>_<版本>_<平台>.<扩展名>` 固定命名；新增 `-Clean`；`release.yml` 同步使用 `artifacts/`。
+- 打包产物统一目录：`tools/package.ps1` 支持 `-Bundles msi,exe,linux,android,portable,all`，所有最终文件复制到仓库根目录 `artifacts/` 并按固定命名；新增 `-Clean`；`release.yml` 同步使用 `artifacts/`。
 - 设备发现刷新按钮：点击后立即广播并进入「搜索中…」旋转态（2.6 s 超时），新增 `announce_now` 命令与 `refreshPeersNow()`。
 - Android 17 本地网络权限：Manifest 声明并运行时申请 `ACCESS_LOCAL_NETWORK`（Local Network Protection），诊断页新增「本地网络权限」行；公告/回执发送失败前 3 次打印 errno 便于排障。
 - Android 发现修正：多播出口与公告目标固定到 Wi-Fi 网卡，优先 `wlan*` 并跳过蜂窝/VPN 接口；公告同时发多播、子网广播与受限广播。
-- 网络层日志回调 `lanpipe_net::set_logger`，Android 日志写入 `cache/LanPipe/lanpipe.log`（含发现接口/公告目标/本机地址），便于真机排障。
+- 网络层日志回调 `lanpipe_net::set_logger`，Android 日志写入应用外部私有目录，便于真机排障。
 - 兼容旧版 WebView：构建目标降到 Chrome 83，新增 `src/compat.ts` 兜底 `Element.replaceChildren` 与 `String.prototype.replaceAll`，启动失败时显示 `#boot-error` 面板（内核版本/UA/错误）；诊断页概览新增 WebView 版本行。
 - 系统分享接入：文件管理器「分享」列表可见 LanPipe，`ACTION_SEND`/`ACTION_SEND_MULTIPLE` 的文件先拷到应用缓存，再自动加入待发送区并切到发送页。
-
-### 修复
-
-- 接收文件直接写入设定的保存目录，不再额外生成 `LanPipe-<时间戳>` 会话目录；「保存到下载/文件夹」只导出本次接收的文件。
-
-- Android：Android 9 及以下选公共下载目录时会申请 `WRITE_EXTERNAL_STORAGE` 权限，授权后可直接写入；存储能力按版本上报（≤28 旧版权限 / 30+ 所有文件访问 / 29 暂只支持应用目录），诊断页「存储权限」行同步展示。
-- Android：Android 10 及以下无法写公共下载目录时不再静默失败——选择公共目录会提示改用应用专属目录；「所有文件访问」能力按系统版本上报（API 30+ 才支持），诊断页新增「存储权限」行；文件选择/目录选择失败时直接提示具体错误而不是无反应。
-
-- Android 上 `net::start` 卡死（UDP socket 交给 tokio 注册时挂起）：改用 tokio 建 socket 后用 `SockRef` 设置广播/复用选项，并跳过逐网卡重复多播加入。
-- 短 ID 扫描后整页重绘导致输入被清空、页面跳顶：改为就地更新提示并保留输入；只有 1 台设备且已选文件时直接发送。
-- Android 设置页保存按钮外的背景遮罩带、主页 IP 直连卡宽度不齐、卡片阴影生硬。
-- Android 发现日志在 release 包不可读：日志改写到应用外部私有目录 `Android/data/<包名>/files/lanpipe.log`，`run-as` 不可用时也能取。
-- 无法判断「搜不到」原因：诊断页新增「局域网发现」卡片（收包/已解析计数、公告轮次、在线设备、本机地址、Wi-Fi 网卡），并把发现数据纳入复制诊断信息。
-- 真机开着 VPN/代理时局域网不可用：Android 启动时把进程网络绑定到 Wi-Fi（排除 VPN 传输）；发现服务对收到的公告单播回执，并在诊断页新增「发送失败」计数。
-- Android 接收目录：设置页「选择…」改为底部面板（应用专属目录 / 公共下载目录 Download/LanPipe），后者需「所有文件访问」权限并会跳系统授权页；修复 check_download_dir 参数名不匹配导致的 missing required key path，以及保存设置重启网络时偶发的 UDP 绑定失败（短重试）。
-- 真机发现仍失败（诊断显示「Wi-Fi 网卡」为 VPN 地址）：发现服务的接口选择与公告目标改为每轮动态刷新；`android_preferred_ipv4()` 排除 `vgate/vpn/wg/tap` 等虚拟网卡与 `/31`、`/32` 点对点地址；Android 注册 Wi-Fi `NetworkCallback`，Wi-Fi 上线或切换时重新绑定进程网络。
-- Android 10 / WebView 83 打开后整页白屏：产物使用了 WebView 83 不支持的 `replaceChildren`/`replaceAll` 等新 API（且构建目标为 Chrome 105），已降级构建目标并加运行期兜底，同时内联启动失败面板便于旧机自查。
 
 ## [0.1.2] - 2026-11-27
 
@@ -66,7 +53,6 @@
 
 ### 修复
 
-- 接收文件直接写入设定的保存目录，不再额外生成 `LanPipe-<时间戳>` 会话目录；「保存到下载/文件夹」只导出本次接收的文件。
 
 - 修复接收端 `Offer.root_name` 未校验导致的路径穿越风险（仅接受单层目录名，且拒绝反斜杠与冒号）。
 - 修复续传时残留 `.lp-part` 不会被清理的问题（删除目标文件后重发可正确重建）。
@@ -92,7 +78,6 @@
 
 ### 修复
 
-- 接收文件直接写入设定的保存目录，不再额外生成 `LanPipe-<时间戳>` 会话目录；「保存到下载/文件夹」只导出本次接收的文件。
 
 - 25 GB / 43,594 文件全量传输验证通过（22.3 分钟，逐文件清单一致）。
 - 控制帧上限提升到 64 MiB，修复大清单序列化爆栈。

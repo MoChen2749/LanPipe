@@ -1203,3 +1203,27 @@ ot_required），诊断页新增「本地网络权限」行：已授予 / 未授
 - 菜单命令：`clean`、`windows`、`linux`、`android-debug`、`android-release`、`msi`、`all`，编号 1–7，0 退出。
 - `build.bat` 只做 `chcp 936` + 转调 `tools\package.ps1`，不承载构建逻辑；编码为 ANSI（GBK）+ CRLF、无 BOM。
 - 产物统一输出到 `artifacts\`，该目录整体不入库（`/artifacts/` 在 `.gitignore`），仓库中不提交 exe/MSI/APK/二进制/`latest.json`/签名；需要产物时本地运行 `build.bat` 相应命令。
+### 16.34 增量更新渲染、停止发送与 Android 设备名（2026-12-05）
+
+**问题**
+- 发送时鼠标悬停控件闪烁、点击「停止发送」无反应；接收端开始接收前一秒也闪烁。
+- Android 端设备名一直是 `LanPipe-Device`，没有取系统手机名称。
+
+**根因**
+- 传输进度事件每 200ms 触发一次状态通知，旧实现里 `send`/`receive` 视图在通知时**整页/整卡重建 DOM**：悬停中的节点被替换 → hover 态丢失（闪烁）；点击时 mousedown 与 click 之间节点被替换 → click 不派发（停止按钮无效）。
+- 组件样式里的 `display` 覆盖了 UA 的 `[hidden]`，导致用 `hidden` 做显隐的常驻节点（横幅、停止按钮）仍然可见——修复过程中先暴露为「两个空白横幅框」「已完成状态仍显示停止接收」。
+- `settings.rs` 的默认设备名取 `COMPUTERNAME`，Android 上不可用，于是兜底成 `LanPipe-Device`。
+
+**修复**
+- `src/views/send.ts` / `src/views/receive.ts` 改为「构建一次 + 就地更新」：`mountSend()`/`mountReceive()` 返回 `build()` 的 `{ el, update }`，`subscribe(view.update)`；设备列表、最近接收列表只在这些集合的签名变化时重建。
+- `src/views/send-staged.ts` 改为 `createStagedCard(): { el, update() }`：标题、停止/清空按钮、主按钮常驻；行节点按 `staged` 签名复用，进度只改文本与条宽；停止按钮点击时读 `getState().transfer` 的当前 sessionId（不闭包旧值）。
+- `src/views/receive-current.ts` 改为 `createReceiveCurrent(): { el, update() }`：idle 卡与传输卡只建一次，只切 `hidden`、改文本与条宽。
+- `src/views/receive.ts` 的横幅改为常驻，只切 `hidden` 与文案。
+- 全局规则 `[hidden] { display: none !important; }`（`src/styles/components.css`），避免组件 `display` 覆盖。
+- 发送开始时用暂存统计（`stagedDetail`/`stagedSummary`）预填 `filesTotal/bytesTotal`，不再显示 `0/0`；发送中行内进度文案固定为「已完成 / 该条目总字节」。
+- Android 设备名：`LanPipeNativePlugin.kt` 新增 `deviceName` 命令（`Settings.Global.DEVICE_NAME` → `Settings.Secure bluetooth_name` → `Build.MODEL`）；Rust 增加 `android_device_name`；`src/actions.ts` 的 `adoptAndroidDeviceName()` 只在显示名为空或仍为 `LanPipe-Device` 时覆盖，并写回配置、刷新本机信息、重启网络服务。
+
+**验证**
+- 发送 4 万个小文件期间，跨 5 次进度更新的 `.staged-card` 与停止按钮节点引用不变（`stableCard/stableBtn: true`），标题从 0% 递增，行内「1.32 MiB / 9.77 MiB」与整体百分比一致。
+- 点击「停止发送」后回到待发送清单；接收端「停止接收」后进入「已停止」并提示可续传。
+- 空闲接收页不再出现空白横幅；`[hidden]` 规则下完成态不显示停止按钮。

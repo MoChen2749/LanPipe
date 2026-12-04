@@ -300,6 +300,7 @@
   <string key="send.stop">停止发送</string>
 
 
+  <string key="send.sendingTitleBytes">正在发送 {percent}% · {done} / {total}</string>
   <string key="send.sendingTitle">正在发送 {percent}% · {done}/{total} 文件</string>
 
 

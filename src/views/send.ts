@@ -1,5 +1,5 @@
 import { getState, subscribe } from "../state/store";
-import { clear, el, icons, svgIcon, withFocusPreserved } from "../ui/dom";
+import { el, icons, svgIcon } from "../ui/dom";
 import { t } from "../i18n";
 import { isAndroid } from "../platform";
 import { actionSheet } from "../ui/sheet";
@@ -13,7 +13,7 @@ import {
   sendToAddr,
   toast,
 } from "../actions";
-import { buildStagedCard } from "./send-staged";
+import { createStagedCard } from "./send-staged";
 
 let ipHint = "";
 let ipDraft = "";
@@ -21,21 +21,14 @@ let connecting = false;
 const IPV4 = /^(\d{1,3}\.){3}\d{1,3}(:\d{2,5})?$/;
 
 export function mountSend(container: HTMLElement): () => void {
-  const render = () =>
-    withFocusPreserved(() => {
-      const scrollTop = container.scrollTop;
-      clear(container);
-      container.append(build());
-      container.scrollTop = scrollTop;
-    });
-  const unsub = subscribe(render);
-  render();
+  const view = build();
+  container.append(view.el);
+  const unsub = subscribe(view.update);
+  view.update();
   return unsub;
 }
 
-function build(): HTMLElement {
-  const state = getState();
-
+function build(): { el: HTMLElement; update: () => void } {
   const head = el(
     "div",
     { class: "page-head" },
@@ -84,7 +77,7 @@ function build(): HTMLElement {
         ),
       );
 
-  const stagedCard = buildStagedCard();
+  const staged = createStagedCard();
 
   // 刷新按钮：点击后置灰、图标旋转，最多等 2.6s 收集公告后恢复。
   const refreshIcon = el("span", { class: "btn-icon" }, svgIcon(icons.refresh, 14));
@@ -114,6 +107,14 @@ function build(): HTMLElement {
       });
   });
 
+  const peerList = el("div", { class: "device-list" });
+  const peerEmpty = el(
+    "div",
+    { class: "empty" },
+    el("div", { text: t("devices.empty") }),
+    el("div", { class: "meta", text: t("devices.emptyHint") }),
+  );
+  const deviceBody = el("div", {}, peerList, peerEmpty);
   const deviceCard = el(
     "section",
     { class: "card card-devices", id: "devices-card" },
@@ -124,15 +125,22 @@ function build(): HTMLElement {
       el("span", { class: "spacer" }),
       refreshBtn,
     ),
-    state.peers.length > 0
-      ? el("div", { class: "device-list" }, ...state.peers.map((peer) => deviceRow(peer)))
-      : el(
-          "div",
-          { class: "empty" },
-          el("div", { text: t("devices.empty") }),
-          el("div", { class: "meta", text: t("devices.emptyHint") }),
-        ),
+    deviceBody,
   );
+
+  let peersSignature = "";
+  const updateDevices = (): void => {
+    const state = getState();
+    // 只在设备集合/地址或「能否发送」变化时重建，避免悬停时节点被替换。
+    const signature = `${state.staged.length === 0 ? "0" : "1"}|${state.peers
+      .map((peer) => `${peer.id}:${peer.addr}:${peer.name}`)
+      .join("|")}`;
+    if (signature === peersSignature) return;
+    peersSignature = signature;
+    peerList.replaceChildren(...state.peers.map((peer) => deviceRow(peer)));
+    peerList.hidden = state.peers.length === 0;
+    peerEmpty.hidden = state.peers.length > 0;
+  };
 
   const input = el("input", {
     class: "input",
@@ -216,7 +224,14 @@ function build(): HTMLElement {
   );
 
   const sideCol = el("div", { class: "device-panel" }, deviceCard, directCard);
-  return el("div", { class: "send-grid" }, head, dropzone, stagedCard, sideCol);
+  const root = el("div", { class: "send-grid" }, head, dropzone, staged.el, sideCol);
+
+  const update = (): void => {
+    staged.update();
+    updateDevices();
+  };
+
+  return { el: root, update };
 }
 
 function deviceRow(peer: { name: string; addr: string; shortId: string; id: string }): HTMLElement {
@@ -232,12 +247,7 @@ function deviceRow(peer: { name: string; addr: string; shortId: string; id: stri
       el("div", { class: "name", text: peer.name }),
       el("div", { class: "addr", text: `#${peer.shortId} · ${peer.addr}` }),
     ),
-    el(
-      "div",
-      { class: "state" },
-      el("span", { class: "dot" }),
-      el("span", { text: t("devices.online") }),
-    ),
+    el("div", { class: "state" }, el("span", { class: "dot" }), el("span", { text: t("devices.online") })),
     el(
       "button",
       {

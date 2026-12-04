@@ -152,6 +152,8 @@ export const api = {
   androidRequestAllFilesAccess: () => invoke<void>("android_request_all_files_access"),
   /** Android：公共下载目录（/storage/emulated/0/Download/LanPipe）。 */
   androidPublicDownloadDir: () => invoke<string>("android_public_download_dir"),
+  /** Android：系统设备名（设置 → 关于本机 里的手机名称）。 */
+  androidDeviceName: () => invoke<string>("android_device_name"),
   /** Android：本地网络访问权限状态（granted/denied/not_required/unknown）。 */
   androidLocalNetworkStatus: () => invoke<string>("android_local_network_status"),
   backdropInfo: () => invoke<string>("backdrop_info"),

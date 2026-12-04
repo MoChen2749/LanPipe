@@ -161,6 +161,28 @@ class LanPipeNativePlugin(private val appActivity: Activity) : Plugin(appActivit
         )
     }
 
+    /**
+     * 系统设备名（手机「设置 → 关于本机」里显示的名称）。
+     *
+     * 顺序：Settings.Global.DEVICE_NAME（Android 7.1+，用户可改）→
+     *       蓝牙名称（部分厂商同步到这里）→ Build.MODEL 兜底。
+     */
+    @Command
+    fun deviceName(invoke: Invoke) {
+        val resolver = appActivity.contentResolver
+        val globalName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
+            Settings.Global.getString(resolver, Settings.Global.DEVICE_NAME)
+        } else {
+            null
+        }
+        val bluetoothName = Settings.Secure.getString(resolver, "bluetooth_name")
+        val name = listOf(globalName, bluetoothName, Build.MODEL)
+            .firstOrNull { !it.isNullOrBlank() }
+            ?.trim()
+            ?: "Android"
+        invoke.resolve(JSObject().apply { put("name", name) })
+    }
+
     // ------------------------------------------------------------------
     // SAF：选择文件
     // ------------------------------------------------------------------

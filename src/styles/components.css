@@ -1,3 +1,9 @@
+/* 统一处理 hidden：组件样式里的 display 会覆盖 UA 的 [hidden]，这里显式关掉。
+   增量更新只切换 hidden，不重建节点，避免闪烁与点击丢失。 */
+[hidden] {
+  display: none !important;
+}
+
 /* 通用控件（WinUI 3 / Fluent 2） --------------------------------------- */
 
 .btn {

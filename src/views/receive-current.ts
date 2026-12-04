@@ -1,5 +1,5 @@
 import { api } from "../api/tauri";
-import type { TransferView } from "../state/store";
+import { getState, type TransferView } from "../state/store";
 import { el, icons, svgIcon } from "../ui/dom";
 import { t } from "../i18n";
 import { fmtBytes, fmtSpeed, fmtTime, percentOf } from "../ui/format";
@@ -20,76 +20,22 @@ async function requestStopReceive(sessionId: string): Promise<void> {
   }
 }
 
-/** 当前接收卡片：进度、来源、以及接收中的「停止接收」。 */
-export function transferCard(tr: TransferView): HTMLElement {
-  if (tr.state !== "active") stopRequestedFor = null;
-  const percent =
-    tr.filesTotal > 0
-      ? percentOf(tr.filesDone, tr.filesTotal)
-      : percentOf(tr.bytesDone, tr.bytesTotal);
-  const title =
-    tr.state === "done"
-      ? t("status.done")
-      : tr.state === "failed"
-        ? t("status.failed")
-        : tr.state === "stopped"
-          ? t("status.stopped")
-          : t("status.receiving");
-  return el(
-    "section",
-    { class: "card" },
-    el(
-      "div",
-      { class: "card-head" },
-      el("span", { class: "card-title", text: title }),
-      el("span", { class: "spacer" }),
-      el("span", {
-        class: "muted",
-        text: t("receive.current.from", { name: tr.peerName || t("common.unknown") }),
-      }),
-      tr.state === "active"
-        ? el(
-            "button",
-            {
-              class: "btn ghost small danger",
-              type: "button",
-              onclick: () => void requestStopReceive(tr.sessionId),
-            },
-            t("receive.stop"),
-          )
-        : null,
-    ),
-    el(
-      "div",
-      { class: "progress" },
-      el("div", { class: "bar", style: `width:${percent}%` }),
-    ),
-    el(
-      "div",
-      { class: "progress-meta" },
-      el("span", { text: `${percent}%` }),
-      el("span", {
-        text: t("receive.current.files", {
-          done: String(tr.filesDone),
-          total: String(tr.filesTotal),
-        }),
-      }),
-      el("span", { text: t("receive.current.bytes", { done: fmtBytes(tr.bytesDone), total: fmtBytes(tr.bytesTotal) }) }),
-      tr.state === "active"
-        ? el("span", { text: t("receive.current.speed", { speed: fmtSpeed(tr.speed), eta: fmtTime(0) }) })
-        : null,
-    ),
-    tr.state === "stopped"
-      ? el("p", { class: "hint", text: t("receive.stoppedHint") })
-      : tr.message
-        ? el("p", { class: "hint error", text: tr.message })
-        : null,
-  );
+function stateTitle(state: TransferView["state"]): string {
+  if (state === "done") return t("status.done");
+  if (state === "failed") return t("status.failed");
+  if (state === "stopped") return t("status.stopped");
+  return t("status.receiving");
 }
 
-/** 空闲状态：还没有传输时提示等待对端发送。 */
-export function idleCard(): HTMLElement {
-  return el(
+export interface CurrentCardView {
+  el: HTMLElement;
+  /** 只更新变化的部分，传输进度不会重建节点（避免闪烁与点击丢失）。 */
+  update(): void;
+}
+
+/** 当前接收卡片 + 空闲提示；两者常驻，用 hidden 切换。 */
+export function createReceiveCurrent(): CurrentCardView {
+  const idle = el(
     "section",
     { class: "card idle-card" },
     svgIcon(icons.receive, 22),
@@ -100,4 +46,87 @@ export function idleCard(): HTMLElement {
       el("div", { class: "hint", text: t("receive.idleHint") }),
     ),
   );
+
+  const title = el("span", { class: "card-title" });
+  const from = el("span", { class: "muted" });
+  const stopButton = el(
+    "button",
+    {
+      class: "btn ghost small danger",
+      type: "button",
+      onclick: () => {
+        const transfer = getState().transfer;
+        if (transfer?.direction === "receive" && transfer.state === "active") {
+          void requestStopReceive(transfer.sessionId);
+        }
+      },
+    },
+    t("receive.stop"),
+  ) as HTMLButtonElement;
+  const head = el(
+    "div",
+    { class: "card-head" },
+    title,
+    el("span", { class: "spacer" }),
+    from,
+    stopButton,
+  );
+
+  const bar = el("div", { class: "bar" });
+  const percentText = el("span");
+  const filesText = el("span");
+  const bytesText = el("span");
+  const speedText = el("span");
+  const meta = el("div", { class: "progress-meta" }, percentText, filesText, bytesText, speedText);
+  const hint = el("p", { class: "hint" });
+  const card = el("section", { class: "card" }, head, el("div", { class: "progress" }, bar), meta, hint);
+  const root = el("div", { class: "receive-current" }, idle, card);
+
+  const update = (): void => {
+    const transfer = getState().transfer;
+    const tr = transfer && transfer.direction === "receive" ? transfer : null;
+    idle.hidden = Boolean(tr);
+    card.hidden = !tr;
+    if (!tr) {
+      stopRequestedFor = null;
+      return;
+    }
+    if (tr.state !== "active") stopRequestedFor = null;
+
+    const percent =
+      tr.filesTotal > 0 ? percentOf(tr.filesDone, tr.filesTotal) : percentOf(tr.bytesDone, tr.bytesTotal);
+    title.textContent = stateTitle(tr.state);
+    from.textContent = t("receive.current.from", { name: tr.peerName || t("common.unknown") });
+    stopButton.hidden = tr.state !== "active";
+    bar.style.width = `${percent}%`;
+    percentText.textContent = `${percent}%`;
+    filesText.textContent = t("receive.current.files", {
+      done: String(tr.filesDone),
+      total: String(tr.filesTotal),
+    });
+    bytesText.textContent = t("receive.current.bytes", {
+      done: fmtBytes(tr.bytesDone),
+      total: fmtBytes(tr.bytesTotal),
+    });
+    speedText.hidden = tr.state !== "active";
+    if (tr.state === "active") {
+      speedText.textContent = t("receive.current.speed", { speed: fmtSpeed(tr.speed), eta: fmtTime(0) });
+    }
+
+    if (tr.state === "stopped") {
+      hint.hidden = false;
+      hint.className = "hint";
+      hint.textContent = t("receive.stoppedHint");
+    } else if (tr.message) {
+      hint.hidden = false;
+      hint.className = "hint error";
+      hint.textContent = tr.message;
+    } else {
+      hint.hidden = true;
+      hint.textContent = "";
+    }
+  };
+
+  update();
+  return { el: root, update };
 }

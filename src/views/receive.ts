@@ -1,5 +1,5 @@
 import { getState, subscribe } from "../state/store";
-import { clear, el, icons, svgIcon, withFocusPreserved } from "../ui/dom";
+import { el, icons, svgIcon } from "../ui/dom";
 import { t } from "../i18n";
 import { fmtBytes, percentOf } from "../ui/format";
 import { chooseDownloadDir, exportReceivedTo, revealPath, saveSettings, toast } from "../actions";
@@ -7,83 +7,41 @@ import type { Route } from "../layout/shell";
 import { isAndroid } from "../platform";
 import { actionSheet } from "../ui/sheet";
 import { invoke } from "@tauri-apps/api/core";
-import { idleCard, transferCard } from "./receive-current";
+import { createReceiveCurrent } from "./receive-current";
 
 export function mountReceive(container: HTMLElement, navigate: (route: Route) => void): () => void {
-  const render = () =>
-    withFocusPreserved(() => {
-      const scrollTop = container.scrollTop;
-      clear(container);
-      container.append(build(navigate));
-      container.scrollTop = scrollTop;
-    });
-  const unsub = subscribe(render);
-  render();
+  const view = build(navigate);
+  container.append(view.el);
+  const unsub = subscribe(view.update);
+  view.update();
   return unsub;
 }
 
-function build(navigate: (route: Route) => void): HTMLElement {
-  const state = getState();
-  const local = state.local;
-  const settings = state.settings;
-  const transfer = state.transfer && state.transfer.direction === "receive" ? state.transfer : null;
+function createBanner(icon: string[]): { node: HTMLElement; title: HTMLElement; desc: HTMLElement; hint: HTMLElement } {
+  const title = el("div", { class: "banner-title" });
+  const desc = el("div", { class: "banner-desc" });
+  const hint = el("div", { class: "banner-hint" });
+  const node = el("section", { class: "banner" }, svgIcon(icon, 20), el("div", { class: "grow" }, title, desc, hint));
+  return { node, title, desc, hint };
+}
 
+function build(navigate: (route: Route) => void): { el: HTMLElement; update: () => void } {
   const head = el(
     "div",
     { class: "page-head" },
     el("h1", { class: "page-title", text: t("receive.title") }),
-    el("p", {
-      class: "page-sub",
-      text: t("receive.subtitle", {
-        name: local?.name ?? settings?.displayName ?? "",
-        port: String(local?.tcpPort ?? settings?.listen.tcp ?? 53311),
-      }),
-    }),
+    el("p", { class: "page-sub" }),
   );
+  const subtitle = head.querySelector(".page-sub") as HTMLElement;
 
-  const banner =
-    transfer && transfer.state === "failed" && transfer.filesTotal > 0
-      ? el(
-          "section",
-          { class: "banner" },
-          svgIcon(icons.alert, 20),
-          el(
-            "div",
-            { class: "grow" },
-            el("div", { class: "banner-title", text: t("receive.incomplete.title") }),
-            el("div", {
-              class: "banner-desc",
-              text: t("receive.incomplete.desc", {
-                name: transfer.peerName || t("common.unknown"),
-                done: String(transfer.filesDone),
-                total: String(transfer.filesTotal),
-                percent: String(percentOf(transfer.filesDone, transfer.filesTotal)),
-              }),
-            }),
-            el("div", { class: "banner-hint", text: t("receive.incomplete.hint") }),
-          ),
-        )
-      : null;
+  const incomplete = createBanner(icons.alert);
+  incomplete.node.hidden = true;
+  const background = createBanner(icons.pulse);
+  background.node.hidden = true;
 
-  // Android：应用可能被切到后台，原生侧用前台服务通知展示进度，这里给出说明
-  const backgroundBanner =
-    isAndroid && transfer && transfer.state === "active"
-      ? el(
-          "section",
-          { class: "banner" },
-          svgIcon(icons.pulse, 20),
-          el(
-            "div",
-            { class: "grow" },
-            el("div", { class: "banner-title", text: t("android.background.title") }),
-            el("div", { class: "banner-desc", text: t("android.background.hint") }),
-          ),
-        )
-      : null;
+  const current = createReceiveCurrent();
 
-  const current = transfer ? transferCard(transfer) : idleCard();
-
-  const dir = settings?.downloadDir ?? "";
+  const dirText = el("div", { class: "path" });
   const saveCard = el(
     "section",
     { class: "card save-row" },
@@ -91,7 +49,7 @@ function build(navigate: (route: Route) => void): HTMLElement {
       "div",
       { class: "grow" },
       el("div", { class: "card-title", text: t("receive.saved.title") }),
-      el("div", { class: "path", title: dir, text: dir }),
+      dirText,
     ),
     el(
       "button",
@@ -99,58 +57,47 @@ function build(navigate: (route: Route) => void): HTMLElement {
         class: "btn ghost small",
         type: "button",
         onclick: async () => {
-          const picked = await chooseDownloadDir(dir);
-          if (picked) {
-            await saveSettings({
-              displayName: settings?.displayName ?? "",
-              downloadDir: picked,
-              udp: settings?.listen.udp ?? 53310,
-              tcp: settings?.listen.tcp ?? 53311,
-              streams: settings?.transfer.streams ?? 4,
-              compress: settings?.transfer.compress ?? "off",
-              discovery: settings?.network.discovery ?? true,
-              theme: settings?.theme ?? "system",
-              language: settings?.language ?? "zh-CN",
-            });
-          }
+          const settings = getState().settings;
+          const picked = await chooseDownloadDir(settings?.downloadDir ?? "");
+          if (!picked) return;
+          await saveSettings({
+            displayName: settings?.displayName ?? "",
+            downloadDir: picked,
+            udp: settings?.listen.udp ?? 53310,
+            tcp: settings?.listen.tcp ?? 53311,
+            streams: settings?.transfer.streams ?? 4,
+            compress: settings?.transfer.compress ?? "off",
+            discovery: settings?.network.discovery ?? true,
+            theme: settings?.theme ?? "system",
+            language: settings?.language ?? "zh-CN",
+          });
         },
       },
       t("receive.change"),
     ),
     el(
       "button",
-      {
-        class: "btn ghost small",
-        type: "button",
-        onclick: () => openSaveDir(dir),
-      },
+      { class: "btn ghost small", type: "button", onclick: () => openSaveDir(getState().settings?.downloadDir ?? "") },
       isAndroid ? t("receive.openFolderAndroid") : t("receive.open"),
     ),
     ...(isAndroid
       ? [
           el(
             "button",
-            {
-              class: "btn ghost small",
-              type: "button",
-              onclick: () => void exportReceivedTo("downloads"),
-            },
+            { class: "btn ghost small", type: "button", onclick: () => void exportReceivedTo("downloads") },
             t("receive.saveToDownloads"),
           ),
           el(
             "button",
-            {
-              class: "btn ghost small",
-              type: "button",
-              onclick: () => void exportReceivedTo("tree"),
-            },
+            { class: "btn ghost small", type: "button", onclick: () => void exportReceivedTo("tree") },
             t("receive.saveToFolder"),
           ),
         ]
       : []),
   );
 
-  const receives = state.history.filter((h) => h.direction === "receive").slice(0, 5);
+  const recentList = el("div", { class: "list" });
+  const recentEmpty = el("div", { class: "empty", text: t("history.empty") });
   const recent = el(
     "section",
     { class: "card" },
@@ -165,12 +112,76 @@ function build(navigate: (route: Route) => void): HTMLElement {
         t("receive.recent.all"),
       ),
     ),
-    receives.length
-      ? el("div", { class: "list" }, ...receives.map((entry) => historyRow(entry)))
-      : el("div", { class: "empty", text: t("history.empty") }),
+    recentList,
+    recentEmpty,
   );
 
-  return el("div", { class: "receive-view" }, head, banner, backgroundBanner, current, saveCard, recent);
+  const root = el(
+    "div",
+    { class: "receive-view" },
+    head,
+    incomplete.node,
+    background.node,
+    current.el,
+    saveCard,
+    recent,
+  );
+
+  let historySignature = "";
+  const update = (): void => {
+    const state = getState();
+    const local = state.local;
+    const settings = state.settings;
+    const transfer = state.transfer;
+    const receiving = transfer && transfer.direction === "receive" ? transfer : null;
+
+    subtitle.textContent = t("receive.subtitle", {
+      name: local?.name ?? settings?.displayName ?? "",
+      port: String(local?.tcpPort ?? settings?.listen.tcp ?? 53311),
+    });
+
+    // 失败横幅：只在失败且有文件数时显示；文本按状态就地更新。
+    const showIncomplete = Boolean(receiving && receiving.state === "failed" && receiving.filesTotal > 0);
+    incomplete.node.hidden = !showIncomplete;
+    if (showIncomplete && receiving) {
+      incomplete.title.textContent = t("receive.incomplete.title");
+      incomplete.desc.textContent = t("receive.incomplete.desc", {
+        name: receiving.peerName || t("common.unknown"),
+        done: String(receiving.filesDone),
+        total: String(receiving.filesTotal),
+        percent: String(percentOf(receiving.filesDone, receiving.filesTotal)),
+      });
+      incomplete.hint.textContent = t("receive.incomplete.hint");
+    }
+
+    const showBackground = Boolean(isAndroid && receiving && receiving.state === "active");
+    background.node.hidden = !showBackground;
+    if (showBackground) {
+      background.title.textContent = t("android.background.title");
+      background.desc.textContent = t("android.background.hint");
+      background.hint.textContent = "";
+    }
+
+    current.update();
+
+    const dir = settings?.downloadDir ?? "";
+    if (dirText.textContent !== dir) {
+      dirText.textContent = dir;
+      dirText.title = dir;
+    }
+
+    const receives = state.history.filter((entry) => entry.direction === "receive").slice(0, 5);
+    const signature = receives.map((entry) => `${entry.id}:${entry.time}:${entry.ok}`).join("|");
+    if (signature !== historySignature) {
+      historySignature = signature;
+      recentList.replaceChildren(...receives.map((entry) => historyRow(entry)));
+    }
+    recentList.hidden = receives.length === 0;
+    recentEmpty.hidden = receives.length > 0;
+  };
+
+  update();
+  return { el: root, update };
 }
 
 /**
@@ -179,6 +190,7 @@ function build(navigate: (route: Route) => void): HTMLElement {
  * - Android：交给系统文件管理器 / 其他应用（原生命令由移动端阶段实现，未就绪时提示）
  */
 function openSaveDir(dir: string): void {
+  if (!dir) return;
   if (!isAndroid) {
     void revealPath(dir);
     return;
