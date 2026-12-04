@@ -1,30 +1,30 @@
-ï»¿<#
+<#
 .SYNOPSIS
-    LanPipe ä¸€é”®æ„å»ºè„šæœ¬ï¼šclean / windows / linux / android-debug / android-release / msi / all
+    LanPipe Ò»¼ü¹¹½¨½Å±¾£ºclean / windows / linux / android-debug / android-release / msi / all
 
 .DESCRIPTION
-    ç”¨æ³•ï¼ˆWindowsï¼‰ï¼š
-        build.bat <å‘½ä»¤> [é€‰é¡¹]
+    ÓÃ·¨£¨Windows£©£º
+        build.bat <ÃüÁî> [Ñ¡Ïî]
 
-    å‘½ä»¤ï¼š
-        clean            æ¸…ç†æ„å»ºç¼“å­˜ï¼Œå¹¶æ¸…ç©º artifacts\ ä¸‹çš„æ—§äº§ç‰©ï¼ˆä¿ç•™ç›®å½•æœ¬èº«ï¼‰
-        windows          æ„å»º Windows ç‹¬ç«‹å¯æ‰§è¡Œæ–‡ä»¶
-        linux            æ„å»º Linux é™æ€ CLIï¼ˆrust-lld äº¤å‰ç¼–è¯‘ï¼‰+ Linux æ¡Œé¢äºŒè¿›åˆ¶ï¼ˆWSLï¼‰
-        android-debug    æ„å»º Android debug APKï¼ˆaarch64ï¼Œzipalign + apksigner ç­¾åï¼‰
-        android-release  æ„å»º Android release APKï¼ˆæœªç­¾åæ„å»º + debug keystore ç­¾åï¼‰
-        msi              æ„å»º MSI å®‰è£…åŒ…ï¼Œå¹¶ç”Ÿæˆ .msi.sig ä¸ latest.json
-        all              ä¾æ¬¡æ‰§è¡Œ windowsã€msiã€linuxã€android-debugã€android-release
+    ÃüÁî£º
+        clean            ÇåÀí¹¹½¨»º´æ£¬²¢Çå¿Õ artifacts\ ÏÂµÄ¾É²úÎï£¨±£ÁôÄ¿Â¼±¾Éí£©
+        windows          ¹¹½¨ Windows ¶ÀÁ¢¿ÉÖ´ĞĞÎÄ¼ş
+        linux            ¹¹½¨ Linux ¾²Ì¬ CLI£¨rust-lld ½»²æ±àÒë£©+ Linux ×ÀÃæ¶ş½øÖÆ£¨WSL£©
+        android-debug    ¹¹½¨ Android debug APK£¨aarch64£¬zipalign + apksigner Ç©Ãû£©
+        android-release  ¹¹½¨ Android release APK£¨Î´Ç©Ãû¹¹½¨ + debug keystore Ç©Ãû£©
+        msi              ¹¹½¨ MSI °²×°°ü£¬²¢Éú³É .msi.sig Óë latest.json
+        all              ÒÀ´ÎÖ´ĞĞ windows¡¢msi¡¢linux¡¢android-debug¡¢android-release
 
-    é€‰é¡¹ï¼š
-        -SkipFrontend    è·³è¿‡å‰ç«¯æ„å»ºï¼ˆè¦æ±‚ dist\ å·²æ˜¯æœ€æ–°ï¼‰
-        -Version <ver>   ä»…ç”¨äºæ ¸å¯¹ç‰ˆæœ¬ï¼›å®é™…ç‰ˆæœ¬ä»¥ tauri.conf.json ä¸ºå‡†
-        -Publish         å…¼å®¹æ—§å‚æ•°ï¼šmsi å‘½ä»¤é»˜è®¤å°±ä¼šç”Ÿæˆ latest.json
-        -Url <url>       å†™å…¥ latest.json çš„ MSI ä¸‹è½½åœ°å€ï¼ˆé»˜è®¤ GitHub Release åœ°å€ï¼‰
-        -Notes <text>    latest.json çš„æ›´æ–°è¯´æ˜
-        -Clean           æ„å»ºå‰å…ˆæ‰§è¡Œä¸€æ¬¡ clean
-        -Bundles <list>  å…¼å®¹æ—§ç”¨æ³•ï¼šmsi,exe,linux,android,portable æˆ– all
+    Ñ¡Ïî£º
+        -SkipFrontend    Ìø¹ıÇ°¶Ë¹¹½¨£¨ÒªÇó dist\ ÒÑÊÇ×îĞÂ£©
+        -Version <ver>   ½öÓÃÓÚºË¶Ô°æ±¾£»Êµ¼Ê°æ±¾ÒÔ tauri.conf.json Îª×¼
+        -Publish         ¼æÈİ¾É²ÎÊı£ºmsi ÃüÁîÄ¬ÈÏ¾Í»áÉú³É latest.json
+        -Url <url>       Ğ´Èë latest.json µÄ MSI ÏÂÔØµØÖ·£¨Ä¬ÈÏ GitHub Release µØÖ·£©
+        -Notes <text>    latest.json µÄ¸üĞÂËµÃ÷
+        -Clean           ¹¹½¨Ç°ÏÈÖ´ĞĞÒ»´Î clean
+        -Bundles <list>  ¼æÈİ¾ÉÓÃ·¨£ºmsi,exe,linux,android,portable »ò all
 
-    äº§ç‰©ç»Ÿä¸€è¾“å‡ºåˆ°ä»“åº“æ ¹ç›®å½• artifacts\ï¼š
+    ²úÎïÍ³Ò»Êä³öµ½²Ö¿â¸ùÄ¿Â¼ artifacts\£º
         LanPipe_<version>_x64-windows.exe
         LanPipe_<version>_x64_zh-CN.msi / LanPipe_<version>_x64_zh-CN.msi.sig
         LanPipe_<version>_x86_64-linux
@@ -33,9 +33,9 @@
         LanPipe_<version>_arm64-android.apk
         latest.json
 
-    æ³¨æ„ï¼šæœ¬æ–‡ä»¶å¿…é¡»ä¿å­˜ä¸º UTF-8 å¸¦ BOMï¼Œå¦åˆ™ Windows PowerShell 5.1 ä¼šæŠŠä¸­æ–‡æŒ‰ ANSI
-    è§£æè€ŒæŠ¥é”™ã€‚Android æ„å»ºç¯å¢ƒå˜é‡ï¼ˆSDK/NDK/JDK/CARGO_HOME/GRADLE_USER_HOME/
-    ANDROID_USER_HOME/TEMPï¼‰ä¼šè‡ªåŠ¨è®¾ç½®ï¼Œç¼ºå¤±æ—¶ç»™å‡ºå¯è¯»é”™è¯¯ã€‚
+    ×¢Òâ£º±¾ÎÄ¼ş±ØĞë±£´æÎª UTF-8 ´ø BOM£¬·ñÔò Windows PowerShell 5.1 »á°ÑÖĞÎÄ°´ ANSI
+    ½âÎö¶ø±¨´í¡£Android ¹¹½¨»·¾³±äÁ¿£¨SDK/NDK/JDK/CARGO_HOME/GRADLE_USER_HOME/
+    ANDROID_USER_HOME/TEMP£©»á×Ô¶¯ÉèÖÃ£¬È±Ê§Ê±¸ø³ö¿É¶Á´íÎó¡£
 
 .EXAMPLE
     build.bat
@@ -44,7 +44,7 @@
     build.bat msi -Url https://example.com/LanPipe_0.1.2_x64_zh-CN.msi
 
 .NOTES
-    Android release APK ä½¿ç”¨ debug keystore ç­¾åï¼Œä»…ç”¨äºå®‰è£…æµ‹è¯•ï¼Œä¸èƒ½ç”¨äºåº”ç”¨å•†åº—å‘å¸ƒã€‚
+    Android release APK Ê¹ÓÃ debug keystore Ç©Ãû£¬½öÓÃÓÚ°²×°²âÊÔ£¬²»ÄÜÓÃÓÚÓ¦ÓÃÉÌµê·¢²¼¡£
 #>
 [CmdletBinding()]
 param(
@@ -86,28 +86,28 @@ $script:PowerShellExe = ''
 
 trap {
     Write-Host ''
-    Write-Host ('[å¤±è´¥] ' + $_.Exception.Message) -ForegroundColor Red
+    Write-Host ('[Ê§°Ü] ' + $_.Exception.Message) -ForegroundColor Red
     if ($_.InvocationInfo -and $_.InvocationInfo.ScriptLineNumber) {
-        Write-Host ('       ä½ç½®ï¼š{0} ç¬¬ {1} è¡Œ' -f $_.InvocationInfo.ScriptName, $_.InvocationInfo.ScriptLineNumber) -ForegroundColor DarkGray
+        Write-Host ('       Î»ÖÃ£º{0} µÚ {1} ĞĞ' -f $_.InvocationInfo.ScriptName, $_.InvocationInfo.ScriptLineNumber) -ForegroundColor DarkGray
     }
     exit 1
 }
 
-# ------------------------------------------------------------------ è¾“å‡ºè¾…åŠ©
+# ------------------------------------------------------------------ Êä³ö¸¨Öú
 function Write-Title([string]$text) {
     Write-Host ''
     Write-Host ('==> ' + $text) -ForegroundColor Cyan
 }
 function Write-Detail([string]$text) { Write-Host ('    ' + $text) -ForegroundColor Gray }
-function Write-Notice([string]$text) { Write-Host ('[æç¤º] ' + $text) -ForegroundColor Yellow }
-function Write-Ok([string]$text) { Write-Host ('[å®Œæˆ] ' + $text) -ForegroundColor Green }
-function Write-Fail([string]$text) { Write-Host ('[å¤±è´¥] ' + $text) -ForegroundColor Red }
+function Write-Notice([string]$text) { Write-Host ('[ÌáÊ¾] ' + $text) -ForegroundColor Yellow }
+function Write-Ok([string]$text) { Write-Host ('[Íê³É] ' + $text) -ForegroundColor Green }
+function Write-Fail([string]$text) { Write-Host ('[Ê§°Ü] ' + $text) -ForegroundColor Red }
 
 function Format-Elapsed([TimeSpan]$ts) {
     if ($ts.TotalMinutes -ge 1) {
-        return ('{0:N0} åˆ† {1:D2} ç§’' -f [math]::Floor($ts.TotalMinutes), $ts.Seconds)
+        return ('{0:N0} ·Ö {1:D2} Ãë' -f [math]::Floor($ts.TotalMinutes), $ts.Seconds)
     }
-    return ('{0:N1} ç§’' -f $ts.TotalSeconds)
+    return ('{0:N1} Ãë' -f $ts.TotalSeconds)
 }
 
 function Format-Size([long]$bytes) {
@@ -132,8 +132,8 @@ function Get-Sha256([string]$path) {
     return (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
 }
 
-# åˆ é™¤ç›®å½•/æ–‡ä»¶ï¼Œå¸¦é‡è¯•ï¼šWindows ä¸Šæ€æ¯’è½¯ä»¶æ‰«æåˆšå†™å‡ºçš„ DLLã€æˆ–æ®‹ç•™ cargo/tauri
-# è¿›ç¨‹æŒæœ‰å¥æŸ„æ—¶ä¼šçŸ­æš‚æŠ¥ â€œAccess is deniedâ€ï¼Œç­‰å¾…åé‡è¯•é€šå¸¸å³å¯æˆåŠŸã€‚
+# É¾³ıÄ¿Â¼/ÎÄ¼ş£¬´øÖØÊÔ£ºWindows ÉÏÉ±¶¾Èí¼şÉ¨Ãè¸ÕĞ´³öµÄ DLL¡¢»ò²ĞÁô cargo/tauri
+# ½ø³Ì³ÖÓĞ¾ä±úÊ±»á¶ÌÔİ±¨ ¡°Access is denied¡±£¬µÈ´ıºóÖØÊÔÍ¨³£¼´¿É³É¹¦¡£
 function Remove-PathWithRetry([string]$path, [string]$label) {
     for ($attempt = 1; $attempt -le 3; $attempt++) {
         try {
@@ -141,15 +141,15 @@ function Remove-PathWithRetry([string]$path, [string]$label) {
             return
         } catch {
             if ($attempt -ge 3) {
-                throw ($label + ' å¤±è´¥ï¼ˆå¯èƒ½è¢« cargo/tauri/java è¿›ç¨‹å ç”¨ï¼Œæˆ–è¢«æ€æ¯’è½¯ä»¶æ‰«æä¸­ï¼‰ï¼š' + $_.Exception.Message + 'ã€‚è¯·å…³é—­å ç”¨è¿›ç¨‹åé‡è¯•ã€‚')
+                throw ($label + ' Ê§°Ü£¨¿ÉÄÜ±» cargo/tauri/java ½ø³ÌÕ¼ÓÃ£¬»ò±»É±¶¾Èí¼şÉ¨ÃèÖĞ£©£º' + $_.Exception.Message + '¡£Çë¹Ø±ÕÕ¼ÓÃ½ø³ÌºóÖØÊÔ¡£')
             }
-            Write-Detail ('åˆ é™¤ ' + $label + ' æ—¶é‡åˆ°å ç”¨ï¼Œ2 ç§’åé‡è¯•ï¼ˆç¬¬ ' + $attempt + ' æ¬¡ï¼‰...')
+            Write-Detail ('É¾³ı ' + $label + ' Ê±Óöµ½Õ¼ÓÃ£¬2 ÃëºóÖØÊÔ£¨µÚ ' + $attempt + ' ´Î£©...')
             Start-Sleep -Seconds 2
         }
     }
 }
 
-# ------------------------------------------------------------------ è·¯å¾„ä¸å·¥å…·
+# ------------------------------------------------------------------ Â·¾¶Óë¹¤¾ß
 function Resolve-RepoPath([string]$path) {
     if ([System.IO.Path]::IsPathRooted($path)) { return [System.IO.Path]::GetFullPath($path) }
     return [System.IO.Path]::GetFullPath((Join-Path $script:RepoRoot $path))
@@ -177,7 +177,7 @@ function Resolve-Tool([string]$name, [string]$friendly, [string[]]$candidates) {
     foreach ($candidate in $candidates) {
         if ($candidate -and (Test-Path -LiteralPath $candidate)) { return $candidate }
     }
-    throw ('æœªæ‰¾åˆ° ' + $friendly + 'ï¼ˆ' + $name + 'ï¼‰ã€‚è¯·å®‰è£…åé‡è¯•ã€‚')
+    throw ('Î´ÕÒµ½ ' + $friendly + '£¨' + $name + '£©¡£Çë°²×°ºóÖØÊÔ¡£')
 }
 
 function Initialize-Toolchain {
@@ -188,7 +188,7 @@ function Initialize-Toolchain {
         $nodeCmd = Get-Command node -ErrorAction SilentlyContinue | Select-Object -First 1
     }
     if (-not $nodeCmd) {
-        throw 'æœªæ‰¾åˆ° Node.jsï¼ˆnode.exeï¼‰ã€‚è¯·å®‰è£… Node.js 18+ å¹¶åŠ å…¥ PATHã€‚'
+        throw 'Î´ÕÒµ½ Node.js£¨node.exe£©¡£Çë°²×° Node.js 18+ ²¢¼ÓÈë PATH¡£'
     }
     $script:NodeExe = $nodeCmd.Source
     $nodeDir = Split-Path -Parent $nodeCmd.Source
@@ -213,19 +213,19 @@ function Ensure-TauriCli {
     if (-not $script:NodeExe) { Initialize-Toolchain }
     $cli = Join-Path $script:RepoRoot 'node_modules\.bin\tauri.cmd'
     if (-not (Test-Path -LiteralPath $cli)) {
-        Write-Notice 'æœªæ‰¾åˆ° node_modules\.bin\tauri.cmdï¼Œå…ˆæ‰§è¡Œ npm ci å®‰è£…ä¾èµ– ...'
+        Write-Notice 'Î´ÕÒµ½ node_modules\.bin\tauri.cmd£¬ÏÈÖ´ĞĞ npm ci °²×°ÒÀÀµ ...'
         Invoke-Native $script:NpmCmd @('ci') 'npm ci' $script:RepoRoot
     }
     if (-not (Test-Path -LiteralPath $cli)) {
-        throw 'æœªæ‰¾åˆ° tauri CLIï¼ˆnode_modules\.bin\tauri.cmdï¼‰ã€‚è¯·å…ˆåœ¨ä»“åº“æ ¹ç›®å½•æ‰§è¡Œ npm ciã€‚'
+        throw 'Î´ÕÒµ½ tauri CLI£¨node_modules\.bin\tauri.cmd£©¡£ÇëÏÈÔÚ²Ö¿â¸ùÄ¿Â¼Ö´ĞĞ npm ci¡£'
     }
     $script:TauriCli = $cli
     return $cli
 }
 
-# ------------------------------------------------------------------ åŸç”Ÿå‘½ä»¤
-# ç»Ÿä¸€æ‰§è¡ŒåŸç”Ÿå‘½ä»¤ï¼šè„šæœ¬å†…ä¸ç”¨ EAP=Stopï¼Œé¿å…åŸç”Ÿå‘½ä»¤å†™ stderr æ—¶æŠ¥
-# NativeCommandErrorï¼›è¿™é‡Œæ˜¾å¼è®°å½•å¹¶æ£€æŸ¥é€€å‡ºç ã€‚
+# ------------------------------------------------------------------ Ô­ÉúÃüÁî
+# Í³Ò»Ö´ĞĞÔ­ÉúÃüÁî£º½Å±¾ÄÚ²»ÓÃ EAP=Stop£¬±ÜÃâÔ­ÉúÃüÁîĞ´ stderr Ê±±¨
+# NativeCommandError£»ÕâÀïÏÔÊ½¼ÇÂ¼²¢¼ì²éÍË³öÂë¡£
 function Invoke-Native {
     param(
         [Parameter(Mandatory = $true)][string]$Exe,
@@ -237,7 +237,7 @@ function Invoke-Native {
     if (-not $What) { $What = $Exe }
     $display = $Exe
     if ($Arguments -and $Arguments.Count -gt 0) { $display = $display + ' ' + ($Arguments -join ' ') }
-    Write-Detail ('æ‰§è¡Œï¼š' + $display)
+    Write-Detail ('Ö´ĞĞ£º' + $display)
     $started = Get-Date
     Push-Location
     try {
@@ -249,13 +249,13 @@ function Invoke-Native {
     }
     if ($null -eq $code) { $code = 0 }
     $script:LastExitCode = [int]$code
-    Write-Detail ('é€€å‡ºç ï¼š' + $code + 'ï¼ˆ' + (Format-Elapsed ((Get-Date) - $started)) + 'ï¼‰')
+    Write-Detail ('ÍË³öÂë£º' + $code + '£¨' + (Format-Elapsed ((Get-Date) - $started)) + '£©')
     if ($code -ne 0 -and -not $AllowFailure) {
-        throw ($What + ' å¤±è´¥ï¼ˆé€€å‡ºç  ' + $code + 'ï¼‰ï¼Œè¯·æŸ¥çœ‹ä¸Šæ–¹æ—¥å¿—ã€‚')
+        throw ($What + ' Ê§°Ü£¨ÍË³öÂë ' + $code + '£©£¬Çë²é¿´ÉÏ·½ÈÕÖ¾¡£')
     }
 }
 
-# éœ€è¦æ•è·è¾“å‡ºæ—¶ä½¿ç”¨ï¼ˆä¾‹å¦‚æŸ¥è¯¢ç‰ˆæœ¬ã€åˆ—å‡º WSL å‘è¡Œç‰ˆï¼‰ã€‚
+# ĞèÒª²¶»ñÊä³öÊ±Ê¹ÓÃ£¨ÀıÈç²éÑ¯°æ±¾¡¢ÁĞ³ö WSL ·¢ĞĞ°æ£©¡£
 function Invoke-Capture {
     param(
         [Parameter(Mandatory = $true)][string]$Exe,
@@ -266,27 +266,27 @@ function Invoke-Capture {
     $code = $LASTEXITCODE
     if ($null -eq $code) { $code = 0 }
     if ($code -ne 0 -and -not $AllowFailure) {
-        throw ('æ‰§è¡Œ ' + $Exe + ' å¤±è´¥ï¼ˆé€€å‡ºç  ' + $code + 'ï¼‰ï¼š' + (($out | Out-String).Trim()))
+        throw ('Ö´ĞĞ ' + $Exe + ' Ê§°Ü£¨ÍË³öÂë ' + $code + '£©£º' + (($out | Out-String).Trim()))
     }
     return @{ Code = [int]$code; Output = (($out | ForEach-Object { [string]$_ }) -join "`n") }
 }
 
-# ------------------------------------------------------------------ ç‰ˆæœ¬ / å‰ç«¯ / äº§ç‰©
+# ------------------------------------------------------------------ °æ±¾ / Ç°¶Ë / ²úÎï
 function Get-ProjectVersion {
     $confPath = Join-Path $script:RepoRoot 'apps\desktop\src-tauri\tauri.conf.json'
     if (-not (Test-Path -LiteralPath $confPath)) {
-        throw ('æœªæ‰¾åˆ° tauri é…ç½®ï¼š' + $confPath + 'ï¼Œè¯·ç¡®è®¤åœ¨ LanPipe ä»“åº“ä¸­è¿è¡Œã€‚')
+        throw ('Î´ÕÒµ½ tauri ÅäÖÃ£º' + $confPath + '£¬ÇëÈ·ÈÏÔÚ LanPipe ²Ö¿âÖĞÔËĞĞ¡£')
     }
     $raw = Get-Content -LiteralPath $confPath -Raw -Encoding UTF8
     $conf = $null
-    try { $conf = $raw | ConvertFrom-Json } catch { throw ('è§£æ tauri.conf.json å¤±è´¥ï¼š' + $_.Exception.Message) }
+    try { $conf = $raw | ConvertFrom-Json } catch { throw ('½âÎö tauri.conf.json Ê§°Ü£º' + $_.Exception.Message) }
     $value = [string]$conf.version
     if ([string]::IsNullOrWhiteSpace($value)) {
-        throw ('tauri.conf.json ç¼ºå°‘ version å­—æ®µï¼š' + $confPath)
+        throw ('tauri.conf.json È±ÉÙ version ×Ö¶Î£º' + $confPath)
     }
     $value = $value.Trim()
     if ($script:VersionArg -and $script:VersionArg.Trim() -ne '' -and $script:VersionArg.Trim() -ne $value) {
-        Write-Notice ('-Version æŒ‡å®š ' + $script:VersionArg.Trim() + 'ï¼Œä¸é…ç½®ç‰ˆæœ¬ ' + $value + ' ä¸ä¸€è‡´ï¼›äº§ç‰©æŒ‰é…ç½®ç‰ˆæœ¬å‘½åã€‚')
+        Write-Notice ('-Version Ö¸¶¨ ' + $script:VersionArg.Trim() + '£¬ÓëÅäÖÃ°æ±¾ ' + $value + ' ²»Ò»ÖÂ£»²úÎï°´ÅäÖÃ°æ±¾ÃüÃû¡£')
     }
     return $value
 }
@@ -296,33 +296,33 @@ function Ensure-Frontend {
     $distIndex = Join-Path $script:RepoRoot 'dist\index.html'
     if ($script:SkipFrontend) {
         if (-not (Test-Path -LiteralPath $distIndex)) {
-            throw 'æŒ‡å®šäº† -SkipFrontendï¼Œä½† dist\index.html ä¸å­˜åœ¨ã€‚è¯·å»æ‰è¯¥å‚æ•°æˆ–å…ˆæ‰§è¡Œ npm run buildã€‚'
+            throw 'Ö¸¶¨ÁË -SkipFrontend£¬µ« dist\index.html ²»´æÔÚ¡£ÇëÈ¥µô¸Ã²ÎÊı»òÏÈÖ´ĞĞ npm run build¡£'
         }
-        Write-Notice 'æŒ‰ -SkipFrontend è·³è¿‡å‰ç«¯æ„å»ºï¼ˆä½¿ç”¨ç°æœ‰ dist\ï¼‰ã€‚'
+        Write-Notice '°´ -SkipFrontend Ìø¹ıÇ°¶Ë¹¹½¨£¨Ê¹ÓÃÏÖÓĞ dist\£©¡£'
         $script:FrontendReady = $true
         return
     }
     Initialize-Toolchain
     if (-not (Test-Path -LiteralPath (Join-Path $script:RepoRoot 'node_modules'))) {
-        Invoke-Native $script:NpmCmd @('ci') 'npm ciï¼ˆå®‰è£…å‰ç«¯ä¾èµ–ï¼‰' $script:RepoRoot
+        Invoke-Native $script:NpmCmd @('ci') 'npm ci£¨°²×°Ç°¶ËÒÀÀµ£©' $script:RepoRoot
     }
-    Invoke-Native $script:NpmCmd @('run', 'build') 'å‰ç«¯æ„å»ºï¼ˆnpm run buildï¼‰' $script:RepoRoot
+    Invoke-Native $script:NpmCmd @('run', 'build') 'Ç°¶Ë¹¹½¨£¨npm run build£©' $script:RepoRoot
     if (-not (Test-Path -LiteralPath $distIndex)) {
-        throw 'å‰ç«¯æ„å»ºåä»æœªæ‰¾åˆ° dist\index.htmlï¼Œè¯·æ£€æŸ¥ vite æ„å»ºæ—¥å¿—ã€‚'
+        throw 'Ç°¶Ë¹¹½¨ºóÈÔÎ´ÕÒµ½ dist\index.html£¬Çë¼ì²é vite ¹¹½¨ÈÕÖ¾¡£'
     }
     $script:FrontendReady = $true
 }
 
 function Publish-Artifact([string]$source, [string]$name) {
-    if (-not (Test-Path -LiteralPath $source)) { throw ('æœªæ‰¾åˆ°å¾…æ”¶é›†çš„äº§ç‰©ï¼š' + $source) }
+    if (-not (Test-Path -LiteralPath $source)) { throw ('Î´ÕÒµ½´ıÊÕ¼¯µÄ²úÎï£º' + $source) }
     $artifactsDir = Get-ArtifactsDir
     $target = Join-Path $artifactsDir $name
     Copy-Item -LiteralPath $source -Destination $target -Force
     $size = (Get-Item -LiteralPath $target).Length
     $sha = Get-Sha256 $target
-    Write-Host ('[äº§ç‰©] ' + $name) -ForegroundColor White
-    Write-Host ('       å¤§å°ï¼š{0:N0} å­—èŠ‚ï¼ˆ{1}ï¼‰' -f $size, (Format-Size $size)) -ForegroundColor Gray
-    Write-Host ('       SHA256ï¼š' + $sha) -ForegroundColor Yellow
+    Write-Host ('[²úÎï] ' + $name) -ForegroundColor White
+    Write-Host ('       ´óĞ¡£º{0:N0} ×Ö½Ú£¨{1}£©' -f $size, (Format-Size $size)) -ForegroundColor Gray
+    Write-Host ('       SHA256£º' + $sha) -ForegroundColor Yellow
     return (Get-Item -LiteralPath $target)
 }
 
@@ -334,7 +334,7 @@ function Find-LatestFile([string]$dir, [string]$filter) {
 
 # ------------------------------------------------------------------ clean
 function Invoke-Clean {
-    Write-Title 'æ¸…ç†æ„å»ºç¼“å­˜ä¸æ—§äº§ç‰©'
+    Write-Title 'ÇåÀí¹¹½¨»º´æÓë¾É²úÎï'
 
     $targets = @(
         'target',
@@ -358,46 +358,46 @@ function Invoke-Clean {
         Remove-PathWithRetry $path $relative
         $freedBytes += $size
         $removedItems++
-        Write-Detail ('å·²åˆ é™¤ ' + $relative + 'ï¼ˆ' + (Format-Size $size) + 'ï¼‰')
+        Write-Detail ('ÒÑÉ¾³ı ' + $relative + '£¨' + (Format-Size $size) + '£©')
     }
 
-    # æ ¹ç›®å½•ä¸´æ—¶æ—¥å¿—ï¼ˆæ„å»ºè„šæœ¬/è°ƒè¯•é—ç•™ï¼‰
+    # ¸ùÄ¿Â¼ÁÙÊ±ÈÕÖ¾£¨¹¹½¨½Å±¾/µ÷ÊÔÒÅÁô£©
     $logFiles = Get-ChildItem -LiteralPath $script:RepoRoot -File -Filter '*.log' -ErrorAction SilentlyContinue
     foreach ($log in $logFiles) {
         $freedBytes += [long]$log.Length
         Remove-Item -LiteralPath $log.FullName -Force
         $removedItems++
-        Write-Detail ('å·²åˆ é™¤æ—¥å¿— ' + $log.Name)
+        Write-Detail ('ÒÑÉ¾³ıÈÕÖ¾ ' + $log.Name)
     }
 
-    # æ¸…ç©º artifacts\ ä¸‹çš„æ—§äº§ç‰©ï¼Œä½†ä¿ç•™ç›®å½•æœ¬èº«ï¼ˆ.keys\ åœ¨ä»“åº“æ ¹ï¼Œä¸å—å½±å“ï¼‰
+    # Çå¿Õ artifacts\ ÏÂµÄ¾É²úÎï£¬µ«±£ÁôÄ¿Â¼±¾Éí£¨.keys\ ÔÚ²Ö¿â¸ù£¬²»ÊÜÓ°Ïì£©
     $artifactsDir = Resolve-RepoPath $script:OutDirName
     if (-not (Test-Path -LiteralPath $artifactsDir)) {
         New-Item -ItemType Directory -Force -Path $artifactsDir | Out-Null
-        Write-Detail ('å·²åˆ›å»ºç©ºç›®å½• ' + $script:OutDirName)
+        Write-Detail ('ÒÑ´´½¨¿ÕÄ¿Â¼ ' + $script:OutDirName)
     }
     $oldItems = @(Get-ChildItem -LiteralPath $artifactsDir -Force -ErrorAction SilentlyContinue)
     $oldBytes = [long]0
     foreach ($item in $oldItems) { $oldBytes += Get-PathSize $item.FullName }
     foreach ($item in $oldItems) {
-        if ($item.Name -eq '.keys') { Write-Notice 'artifacts ä¸‹å‘ç° .keysï¼ŒæŒ‰çº¦å®šä¿ç•™ã€‚'; continue }
+        if ($item.Name -eq '.keys') { Write-Notice 'artifacts ÏÂ·¢ÏÖ .keys£¬°´Ô¼¶¨±£Áô¡£'; continue }
         Remove-PathWithRetry $item.FullName ('artifacts\' + $item.Name)
     }
     $freedBytes += $oldBytes
 
-    Write-Ok ('æ¸…ç†å®Œæˆï¼šç§»é™¤ ' + $removedItems + ' ä¸ªç¼“å­˜é¡¹/æ—¥å¿—æ–‡ä»¶ï¼Œé‡Šæ”¾çº¦ ' + (Format-Size $freedBytes) + 'ã€‚')
-    Write-Ok ('artifacts å·²æ¸…ç©º ' + $oldItems.Count + ' é¡¹ï¼ˆ' + (Format-Size $oldBytes) + 'ï¼‰ï¼Œç›®å½•ä¿ç•™ã€‚')
+    Write-Ok ('ÇåÀíÍê³É£ºÒÆ³ı ' + $removedItems + ' ¸ö»º´æÏî/ÈÕÖ¾ÎÄ¼ş£¬ÊÍ·ÅÔ¼ ' + (Format-Size $freedBytes) + '¡£')
+    Write-Ok ('artifacts ÒÑÇå¿Õ ' + $oldItems.Count + ' Ïî£¨' + (Format-Size $oldBytes) + '£©£¬Ä¿Â¼±£Áô¡£')
 }
 
 # ------------------------------------------------------------------ windows
 function Build-Windows {
     Initialize-Toolchain
     $version = Get-ProjectVersion
-    Write-Title 'æ„å»º Windows ç‹¬ç«‹å¯æ‰§è¡Œæ–‡ä»¶'
+    Write-Title '¹¹½¨ Windows ¶ÀÁ¢¿ÉÖ´ĞĞÎÄ¼ş'
     Ensure-Frontend
     Invoke-Native $script:CargoExe @('build', '--release', '--features', 'custom-protocol', '-p', 'lanpipe') 'cargo build --release -p lanpipe' $script:RepoRoot
     $exe = Join-Path $script:RepoRoot 'target\release\lanpipe.exe'
-    if (-not (Test-Path -LiteralPath $exe)) { throw ('æœªæ‰¾åˆ° Windows å¯æ‰§è¡Œæ–‡ä»¶ï¼š' + $exe) }
+    if (-not (Test-Path -LiteralPath $exe)) { throw ('Î´ÕÒµ½ Windows ¿ÉÖ´ĞĞÎÄ¼ş£º' + $exe) }
     Publish-Artifact $exe ('LanPipe_' + $version + '_x64-windows.exe') | Out-Null
 }
 
@@ -411,10 +411,10 @@ function Get-ReleaseUrl([string]$version) {
 function Build-Msi {
     Initialize-Toolchain
     $version = Get-ProjectVersion
-    Write-Title 'æ„å»º MSI å®‰è£…åŒ…'
+    Write-Title '¹¹½¨ MSI °²×°°ü'
     Ensure-Frontend
     $tauri = Ensure-TauriCli
-    Write-Detail 'é¦–æ¬¡æ‰“åŒ…ä¼šè‡ªåŠ¨ä¸‹è½½ WiX åˆ° %LOCALAPPDATA%\tauriï¼Œå¯èƒ½éœ€è¦å‡ åˆ†é’Ÿ ...'
+    Write-Detail 'Ê×´Î´ò°ü»á×Ô¶¯ÏÂÔØ WiX µ½ %LOCALAPPDATA%\tauri£¬¿ÉÄÜĞèÒª¼¸·ÖÖÓ ...'
     Invoke-Native $tauri @('build', '--bundles', 'msi') 'tauri build --bundles msi' (Join-Path $script:RepoRoot 'apps\desktop\src-tauri')
 
     $msi = $null
@@ -424,18 +424,18 @@ function Build-Msi {
         $found = Find-LatestFile $dir '*.msi'
         if ($found -and (-not $msi -or $found.LastWriteTime -gt $msi.LastWriteTime)) { $msi = $found }
     }
-    if (-not $msi) { throw 'tauri build å·²ç»“æŸï¼Œä½†æœªæ‰¾åˆ° MSI äº§ç‰©ï¼Œè¯·æŸ¥çœ‹ä¸Šæ–¹æ—¥å¿—ã€‚' }
+    if (-not $msi) { throw 'tauri build ÒÑ½áÊø£¬µ«Î´ÕÒµ½ MSI ²úÎï£¬Çë²é¿´ÉÏ·½ÈÕÖ¾¡£' }
 
     $msiName = 'LanPipe_' + $version + '_x64_zh-CN.msi'
     $msiArtifact = Publish-Artifact $msi.FullName $msiName
 
-    Write-Title 'ç”Ÿæˆ MSI æ›´æ–°ç­¾åä¸ latest.json'
+    Write-Title 'Éú³É MSI ¸üĞÂÇ©ÃûÓë latest.json'
     $url = Get-ReleaseUrl $version
     $notes = $script:NotesArg
     if ([string]::IsNullOrWhiteSpace($notes)) { $notes = 'LanPipe v' + $version }
-    Write-Detail ('ä¸‹è½½åœ°å€ï¼š' + $url)
+    Write-Detail ('ÏÂÔØµØÖ·£º' + $url)
     $publishScript = Join-Path $PSScriptRoot 'publish-release.ps1'
-    if (-not (Test-Path -LiteralPath $publishScript)) { throw ('æœªæ‰¾åˆ°å‘å¸ƒè„šæœ¬ï¼š' + $publishScript) }
+    if (-not (Test-Path -LiteralPath $publishScript)) { throw ('Î´ÕÒµ½·¢²¼½Å±¾£º' + $publishScript) }
     $outFile = Join-Path (Get-ArtifactsDir) 'latest.json'
     Invoke-Native $script:PowerShellExe @(
         '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $publishScript,
@@ -445,15 +445,15 @@ function Build-Msi {
         '-Notes', $notes,
         '-Password', $script:SignPassword,
         '-OutFile', $outFile
-    ) 'tools\publish-release.ps1ï¼ˆæ›´æ–°ç­¾å + latest.jsonï¼‰' $script:RepoRoot
+    ) 'tools\publish-release.ps1£¨¸üĞÂÇ©Ãû + latest.json£©' $script:RepoRoot
 
     $sig = $msiArtifact.FullName + '.sig'
-    if (-not (Test-Path -LiteralPath $sig)) { throw ('æœªç”Ÿæˆ MSI ç­¾åæ–‡ä»¶ï¼š' + $sig) }
-    Write-Host ('[äº§ç‰©] ' + $msiName + '.sig') -ForegroundColor White
-    Write-Host ('       å¤§å°ï¼š{0:N0} å­—èŠ‚' -f (Get-Item -LiteralPath $sig).Length) -ForegroundColor Gray
-    if (-not (Test-Path -LiteralPath $outFile)) { throw ('æœªç”Ÿæˆ latest.jsonï¼š' + $outFile) }
-    Write-Host '[äº§ç‰©] latest.json' -ForegroundColor White
-    Write-Host ('       SHA256ï¼š' + (Get-Sha256 $outFile)) -ForegroundColor Yellow
+    if (-not (Test-Path -LiteralPath $sig)) { throw ('Î´Éú³É MSI Ç©ÃûÎÄ¼ş£º' + $sig) }
+    Write-Host ('[²úÎï] ' + $msiName + '.sig') -ForegroundColor White
+    Write-Host ('       ´óĞ¡£º{0:N0} ×Ö½Ú' -f (Get-Item -LiteralPath $sig).Length) -ForegroundColor Gray
+    if (-not (Test-Path -LiteralPath $outFile)) { throw ('Î´Éú³É latest.json£º' + $outFile) }
+    Write-Host '[²úÎï] latest.json' -ForegroundColor White
+    Write-Host ('       SHA256£º' + (Get-Sha256 $outFile)) -ForegroundColor Yellow
 }
 
 # ------------------------------------------------------------------ linux
@@ -461,26 +461,26 @@ function Build-Linux {
     Initialize-Toolchain
     $version = Get-ProjectVersion
     $buildLinux = Join-Path $PSScriptRoot 'build-linux.ps1'
-    if (-not (Test-Path -LiteralPath $buildLinux)) { throw ('æœªæ‰¾åˆ° Linux æ„å»ºè„šæœ¬ï¼š' + $buildLinux) }
+    if (-not (Test-Path -LiteralPath $buildLinux)) { throw ('Î´ÕÒµ½ Linux ¹¹½¨½Å±¾£º' + $buildLinux) }
 
-    Write-Title 'æ„å»º Linux é™æ€ CLIï¼ˆrust-lld + musl äº¤å‰ç¼–è¯‘ï¼Œæ— éœ€ WSLï¼‰'
+    Write-Title '¹¹½¨ Linux ¾²Ì¬ CLI£¨rust-lld + musl ½»²æ±àÒë£¬ÎŞĞè WSL£©'
     Invoke-Native $script:PowerShellExe @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $buildLinux, '-Command', 'cli') 'tools\build-linux.ps1 -Command cli' $script:RepoRoot
     $cli = Join-Path $script:RepoRoot 'dist-linux\lanpipe-cli'
-    if (-not (Test-Path -LiteralPath $cli)) { throw ('æœªæ‰¾åˆ° Linux CLI äº§ç‰©ï¼š' + $cli) }
+    if (-not (Test-Path -LiteralPath $cli)) { throw ('Î´ÕÒµ½ Linux CLI ²úÎï£º' + $cli) }
     Publish-Artifact $cli ('lanpipe-cli_' + $version + '_x86_64-linux') | Out-Null
 
-    Write-Title 'æ„å»º Linux æ¡Œé¢äºŒè¿›åˆ¶ï¼ˆWSL å†…ç¼–è¯‘ï¼‰'
+    Write-Title '¹¹½¨ Linux ×ÀÃæ¶ş½øÖÆ£¨WSL ÄÚ±àÒë£©'
     Invoke-Native $script:PowerShellExe @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $buildLinux, '-Command', 'desktop') 'tools\build-linux.ps1 -Command desktop' $script:RepoRoot -AllowFailure
     $code = $script:LastExitCode
     if ($code -eq 3) {
-        Write-Notice 'WSL ä¸å¯ç”¨ï¼Œå·²è·³è¿‡ Linux æ¡Œé¢äºŒè¿›åˆ¶ï¼›æœ¬æ¬¡åªå®Œæˆ Linux é™æ€ CLIã€‚'
-        Write-Notice 'å®‰è£… WSL åï¼ˆwsl --install -d Ubuntuï¼‰é‡æ–°æ‰§è¡Œ build.bat linux å³å¯ç”Ÿæˆæ¡Œé¢äºŒè¿›åˆ¶ã€‚'
+        Write-Notice 'WSL ²»¿ÉÓÃ£¬ÒÑÌø¹ı Linux ×ÀÃæ¶ş½øÖÆ£»±¾´ÎÖ»Íê³É Linux ¾²Ì¬ CLI¡£'
+        Write-Notice '°²×° WSL ºó£¨wsl --install -d Ubuntu£©ÖØĞÂÖ´ĞĞ build.bat linux ¼´¿ÉÉú³É×ÀÃæ¶ş½øÖÆ¡£'
         return
     }
-    if ($code -ne 0) { throw ('Linux æ¡Œé¢äºŒè¿›åˆ¶æ„å»ºå¤±è´¥ï¼ˆé€€å‡ºç  ' + $code + 'ï¼‰ï¼Œè¯·æŸ¥çœ‹ä¸Šæ–¹ WSL æ—¥å¿—ã€‚') }
+    if ($code -ne 0) { throw ('Linux ×ÀÃæ¶ş½øÖÆ¹¹½¨Ê§°Ü£¨ÍË³öÂë ' + $code + '£©£¬Çë²é¿´ÉÏ·½ WSL ÈÕÖ¾¡£') }
 
     $desktop = Join-Path $script:RepoRoot 'dist-linux\lanpipe'
-    if (-not (Test-Path -LiteralPath $desktop)) { throw ('WSL æ„å»ºç»“æŸï¼Œä½†æœªæ‰¾åˆ° Linux æ¡Œé¢äºŒè¿›åˆ¶ï¼š' + $desktop) }
+    if (-not (Test-Path -LiteralPath $desktop)) { throw ('WSL ¹¹½¨½áÊø£¬µ«Î´ÕÒµ½ Linux ×ÀÃæ¶ş½øÖÆ£º' + $desktop) }
     Publish-Artifact $desktop ('LanPipe_' + $version + '_x86_64-linux') | Out-Null
 }
 
@@ -497,11 +497,11 @@ function Initialize-AndroidEnv {
         if ($candidate -and (Test-Path -LiteralPath (Join-Path $candidate 'platform-tools'))) { $sdk = $candidate; break }
     }
     if (-not $sdk) {
-        throw 'æœªæ‰¾åˆ° Android SDKï¼šè¯·å®‰è£… Android SDKï¼Œæˆ–è®¾ç½® ANDROID_HOMEï¼ˆé»˜è®¤æŸ¥æ‰¾ F:\Android\android-sdkï¼‰ã€‚'
+        throw 'Î´ÕÒµ½ Android SDK£ºÇë°²×° Android SDK£¬»òÉèÖÃ ANDROID_HOME£¨Ä¬ÈÏ²éÕÒ F:\Android\android-sdk£©¡£'
     }
     $env:ANDROID_HOME = $sdk
     $env:ANDROID_SDK_ROOT = $sdk
-    Write-Detail ('Android SDKï¼š' + $sdk)
+    Write-Detail ('Android SDK£º' + $sdk)
 
     $ndk = $null
     foreach ($candidate in @($env:NDK_HOME, (Join-Path $sdk 'ndk\30.0.14904198'))) {
@@ -516,26 +516,26 @@ function Initialize-AndroidEnv {
         }
     }
     if (-not $ndk) {
-        throw ('æœªæ‰¾åˆ° Android NDKï¼šè¯·å®‰è£… NDKï¼Œæˆ–è®¾ç½® NDK_HOMEï¼ˆé»˜è®¤æŸ¥æ‰¾ ' + (Join-Path $sdk 'ndk\30.0.14904198') + 'ï¼‰ã€‚')
+        throw ('Î´ÕÒµ½ Android NDK£ºÇë°²×° NDK£¬»òÉèÖÃ NDK_HOME£¨Ä¬ÈÏ²éÕÒ ' + (Join-Path $sdk 'ndk\30.0.14904198') + '£©¡£')
     }
     $env:NDK_HOME = $ndk
-    Write-Detail ('Android NDKï¼š' + $ndk)
+    Write-Detail ('Android NDK£º' + $ndk)
 
     $javaHome = $null
     foreach ($candidate in @($env:JAVA_HOME, 'C:\Program Files\Java\jdk-17')) {
         if ($candidate -and (Test-Path -LiteralPath (Join-Path $candidate 'bin\java.exe'))) { $javaHome = $candidate; break }
     }
     if (-not $javaHome) {
-        throw 'æœªæ‰¾åˆ° JDK 17ï¼šè¯·å®‰è£… JDK 17 å¹¶è®¾ç½® JAVA_HOMEï¼ˆé»˜è®¤æŸ¥æ‰¾ C:\Program Files\Java\jdk-17ï¼‰ã€‚'
+        throw 'Î´ÕÒµ½ JDK 17£ºÇë°²×° JDK 17 ²¢ÉèÖÃ JAVA_HOME£¨Ä¬ÈÏ²éÕÒ C:\Program Files\Java\jdk-17£©¡£'
     }
     $env:JAVA_HOME = $javaHome
     Add-ToPath (Join-Path $javaHome 'bin')
-    Write-Detail ('JAVA_HOMEï¼š' + $javaHome)
+    Write-Detail ('JAVA_HOME£º' + $javaHome)
 
     $buildRoot = 'F:\Projects\.lanpipe-build'
     if (-not (Test-Path -LiteralPath $buildRoot)) {
         try { New-Item -ItemType Directory -Force -Path $buildRoot | Out-Null }
-        catch { throw ('æ— æ³•åˆ›å»ºæ„å»ºç¼“å­˜ç›®å½•ï¼š' + $buildRoot + 'ï¼ˆ' + $_.Exception.Message + 'ï¼‰') }
+        catch { throw ('ÎŞ·¨´´½¨¹¹½¨»º´æÄ¿Â¼£º' + $buildRoot + '£¨' + $_.Exception.Message + '£©') }
     }
     foreach ($entry in @(
             @('CARGO_HOME', 'cargo-home'),
@@ -547,10 +547,10 @@ function Initialize-AndroidEnv {
         if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
         Set-Item -Path ('Env:' + $entry[0]) -Value $dir
     }
-    Write-Detail ('ç¼“å­˜ç›®å½•ï¼š' + $buildRoot)
+    Write-Detail ('»º´æÄ¿Â¼£º' + $buildRoot)
 
     $buildToolsRoot = Join-Path $sdk 'build-tools'
-    if (-not (Test-Path -LiteralPath $buildToolsRoot)) { throw ('æœªæ‰¾åˆ° Android build-tools ç›®å½•ï¼š' + $buildToolsRoot) }
+    if (-not (Test-Path -LiteralPath $buildToolsRoot)) { throw ('Î´ÕÒµ½ Android build-tools Ä¿Â¼£º' + $buildToolsRoot) }
     $buildTools = $null
     $candidates = Get-ChildItem -LiteralPath $buildToolsRoot -Directory -ErrorAction SilentlyContinue |
         Sort-Object { Get-SortableVersion $_.Name } -Descending
@@ -563,13 +563,13 @@ function Initialize-AndroidEnv {
         }
     }
     if (-not $buildTools) {
-        throw ('æœªæ‰¾åˆ°å¯ç”¨çš„ Android build-toolsï¼ˆéœ€è¦ zipalign.exe ä¸ apksigner.batï¼‰ï¼š' + $buildToolsRoot)
+        throw ('Î´ÕÒµ½¿ÉÓÃµÄ Android build-tools£¨ĞèÒª zipalign.exe Óë apksigner.bat£©£º' + $buildToolsRoot)
     }
-    Write-Detail ('build-toolsï¼š' + $buildTools)
+    Write-Detail ('build-tools£º' + $buildTools)
 
     $keystore = Join-Path $env:USERPROFILE '.android\debug.keystore'
     if (-not (Test-Path -LiteralPath $keystore)) {
-        throw ('æœªæ‰¾åˆ° Android debug keystoreï¼š' + $keystore + 'ã€‚è¯·å…ˆç”¨ Android Studio ç”Ÿæˆï¼Œæˆ–æ£€æŸ¥ %USERPROFILE% æ˜¯å¦æ­£ç¡®ã€‚')
+        throw ('Î´ÕÒµ½ Android debug keystore£º' + $keystore + '¡£ÇëÏÈÓÃ Android Studio Éú³É£¬»ò¼ì²é %USERPROFILE% ÊÇ·ñÕıÈ·¡£')
     }
 
     return [pscustomobject]@{
@@ -603,7 +603,7 @@ function Build-Android([string]$mode) {
     $version = Get-ProjectVersion
     $isRelease = ($mode -eq 'release')
     $android = Initialize-AndroidEnv
-    Write-Title ('æ„å»º Android ' + $mode + ' APKï¼ˆaarch64ï¼‰')
+    Write-Title ('¹¹½¨ Android ' + $mode + ' APK£¨aarch64£©')
     Ensure-Frontend
     $tauri = Ensure-TauriCli
 
@@ -615,16 +615,16 @@ function Build-Android([string]$mode) {
     $apk = Find-AndroidApk $mode
     if (-not $apk) {
         if ($buildCode -ne 0) {
-            throw ('tauri android build ' + $mode + ' å¤±è´¥ï¼ˆé€€å‡ºç  ' + $buildCode + 'ï¼‰ï¼Œä¸”æœªæ‰¾åˆ° APK äº§ç‰©ï¼Œè¯·æŸ¥çœ‹ä¸Šæ–¹æ—¥å¿—ã€‚')
+            throw ('tauri android build ' + $mode + ' Ê§°Ü£¨ÍË³öÂë ' + $buildCode + '£©£¬ÇÒÎ´ÕÒµ½ APK ²úÎï£¬Çë²é¿´ÉÏ·½ÈÕÖ¾¡£')
         }
-        throw ('tauri android build ' + $mode + ' å·²ç»“æŸï¼Œä½†æœªæ‰¾åˆ° APK äº§ç‰©ï¼ˆgen\android\app\build\outputs\apkï¼‰ã€‚')
+        throw ('tauri android build ' + $mode + ' ÒÑ½áÊø£¬µ«Î´ÕÒµ½ APK ²úÎï£¨gen\android\app\build\outputs\apk£©¡£')
     }
     if ($buildCode -ne 0) {
-        Write-Notice ('tauri android build é€€å‡ºç ä¸º ' + $buildCode + 'ï¼Œä½†å·²æ‰¾åˆ° APKï¼Œç»§ç»­æ‰§è¡Œå¯¹é½ä¸ç­¾åã€‚')
+        Write-Notice ('tauri android build ÍË³öÂëÎª ' + $buildCode + '£¬µ«ÒÑÕÒµ½ APK£¬¼ÌĞøÖ´ĞĞ¶ÔÆëÓëÇ©Ãû¡£')
     }
-    Write-Detail ('æº APKï¼š' + $apk.FullName)
+    Write-Detail ('Ô´ APK£º' + $apk.FullName)
 
-    Write-Title 'zipalign + apksigner ç­¾å'
+    Write-Title 'zipalign + apksigner Ç©Ãû'
     $tmpDir = Join-Path $script:RepoRoot 'target\apk-tmp'
     if (-not (Test-Path -LiteralPath $tmpDir)) { New-Item -ItemType Directory -Force -Path $tmpDir | Out-Null }
     $outName = if ($isRelease) {
@@ -633,7 +633,7 @@ function Build-Android([string]$mode) {
         'LanPipe_' + $version + '_arm64-android-debug.apk'
     }
     $aligned = Join-Path $tmpDir ('aligned-' + $outName)
-    Invoke-Native $android.ZipAlign @('-p', '-f', '4', $apk.FullName, $aligned) 'zipalignï¼ˆAPK å¯¹é½ï¼‰' $script:RepoRoot
+    Invoke-Native $android.ZipAlign @('-p', '-f', '4', $apk.FullName, $aligned) 'zipalign£¨APK ¶ÔÆë£©' $script:RepoRoot
 
     $dest = Join-Path (Get-ArtifactsDir) $outName
     Invoke-Native $android.ApkSigner @(
@@ -644,23 +644,23 @@ function Build-Android([string]$mode) {
         '--key-pass', 'pass:android',
         '--out', $dest,
         $aligned
-    ) 'apksignerï¼ˆAPK ç­¾åï¼‰' $script:RepoRoot
+    ) 'apksigner£¨APK Ç©Ãû£©' $script:RepoRoot
 
     Remove-Item -LiteralPath $aligned -Force -ErrorAction SilentlyContinue
 
-    if (-not (Test-Path -LiteralPath $dest)) { throw ('APK ç­¾åå¤±è´¥ï¼Œæœªç”Ÿæˆäº§ç‰©ï¼š' + $dest) }
-    Invoke-Native $android.ApkSigner @('verify', '--print-certs', $dest) 'apksigner verifyï¼ˆæ ¡éªŒç­¾åï¼‰' $script:RepoRoot
+    if (-not (Test-Path -LiteralPath $dest)) { throw ('APK Ç©ÃûÊ§°Ü£¬Î´Éú³É²úÎï£º' + $dest) }
+    Invoke-Native $android.ApkSigner @('verify', '--print-certs', $dest) 'apksigner verify£¨Ğ£ÑéÇ©Ãû£©' $script:RepoRoot
 
     $size = (Get-Item -LiteralPath $dest).Length
-    Write-Host ('[äº§ç‰©] ' + $outName) -ForegroundColor White
-    Write-Host ('       å¤§å°ï¼š{0:N0} å­—èŠ‚ï¼ˆ{1}ï¼‰' -f $size, (Format-Size $size)) -ForegroundColor Gray
-    Write-Host ('       SHA256ï¼š' + (Get-Sha256 $dest)) -ForegroundColor Yellow
+    Write-Host ('[²úÎï] ' + $outName) -ForegroundColor White
+    Write-Host ('       ´óĞ¡£º{0:N0} ×Ö½Ú£¨{1}£©' -f $size, (Format-Size $size)) -ForegroundColor Gray
+    Write-Host ('       SHA256£º' + (Get-Sha256 $dest)) -ForegroundColor Yellow
     if ($isRelease) {
-        Write-Notice 'release APK ä½¿ç”¨ debug keystore ç­¾åï¼Œä»…ä¾›å®‰è£…æµ‹è¯•ï¼Œä¸å¯ç”¨äºåº”ç”¨å•†åº—å‘å¸ƒã€‚'
+        Write-Notice 'release APK Ê¹ÓÃ debug keystore Ç©Ãû£¬½ö¹©°²×°²âÊÔ£¬²»¿ÉÓÃÓÚÓ¦ÓÃÉÌµê·¢²¼¡£'
     }
 }
 
-# ------------------------------------------------------------------ æ­¥éª¤æ±‡æ€»
+# ------------------------------------------------------------------ ²½Öè»ã×Ü
 function Invoke-BuildStep([string]$name, [scriptblock]$action) {
     $started = Get-Date
     try {
@@ -668,72 +668,72 @@ function Invoke-BuildStep([string]$name, [scriptblock]$action) {
         $script:Steps.Add([pscustomobject]@{ Name = $name; Ok = $true; Seconds = ((Get-Date) - $started).TotalSeconds }) | Out-Null
     } catch {
         $script:Steps.Add([pscustomobject]@{ Name = $name; Ok = $false; Seconds = ((Get-Date) - $started).TotalSeconds }) | Out-Null
-        Write-Fail ('æ­¥éª¤ã€Œ' + $name + 'ã€å¤±è´¥ï¼š' + $_.Exception.Message)
+        Write-Fail ('²½Öè¡¸' + $name + '¡¹Ê§°Ü£º' + $_.Exception.Message)
         throw
     }
 }
 
 function Show-Summary {
     Write-Host ''
-    Write-Host '================ æ„å»ºæ±‡æ€» ================' -ForegroundColor Green
+    Write-Host '================ ¹¹½¨»ã×Ü ================' -ForegroundColor Green
     foreach ($step in $script:Steps) {
-        $state = if ($step.Ok) { 'æˆåŠŸ' } else { 'å¤±è´¥' }
+        $state = if ($step.Ok) { '³É¹¦' } else { 'Ê§°Ü' }
         Write-Host ('  {0,-16} {1}  {2,8}' -f $step.Name, $state, ('{0:N1}s' -f $step.Seconds))
     }
     $artifactsDir = Resolve-RepoPath $script:OutDirName
-    Write-Host ('äº§ç‰©ç›®å½•ï¼š' + $artifactsDir) -ForegroundColor Green
+    Write-Host ('²úÎïÄ¿Â¼£º' + $artifactsDir) -ForegroundColor Green
     if (Test-Path -LiteralPath $artifactsDir) {
         foreach ($file in @(Get-ChildItem -LiteralPath $artifactsDir -File -ErrorAction SilentlyContinue | Sort-Object Name)) {
             Write-Host ('  {0}  {1}' -f $file.Name, (Format-Size $file.Length)) -ForegroundColor White
         }
     }
-    Write-Ok ('æ€»è€—æ—¶ ' + (Format-Elapsed ((Get-Date) - $script:ScriptStart)))
+    Write-Ok ('×ÜºÄÊ± ' + (Format-Elapsed ((Get-Date) - $script:ScriptStart)))
 }
 
-# ------------------------------------------------------------------ èœå•
+# ------------------------------------------------------------------ ²Ëµ¥
 function Show-Help {
     Write-Host ''
     Write-Host '============================================================' -ForegroundColor Green
-    Write-Host '  LanPipe ä¸€é”®æ„å»ºå·¥å…·' -ForegroundColor Green
-    Write-Host ('  ä»“åº“ï¼š' + $script:RepoRoot) -ForegroundColor Green
+    Write-Host '  LanPipe Ò»¼ü¹¹½¨¹¤¾ß' -ForegroundColor Green
+    Write-Host ('  ²Ö¿â£º' + $script:RepoRoot) -ForegroundColor Green
     Write-Host '============================================================' -ForegroundColor Green
     Write-Host ''
-    Write-Host 'ç”¨æ³•ï¼šbuild.bat <å‘½ä»¤> [é€‰é¡¹]' -ForegroundColor White
+    Write-Host 'ÓÃ·¨£ºbuild.bat <ÃüÁî> [Ñ¡Ïî]' -ForegroundColor White
     Write-Host ''
-    Write-Host 'å‘½ä»¤ï¼ˆå¤§å°å†™ä¸æ•æ„Ÿï¼‰ï¼š' -ForegroundColor Cyan
-    Write-Host '  clean            æ¸…ç†æ„å»ºç¼“å­˜ï¼Œå¹¶æ¸…ç©º artifacts\ ä¸‹çš„æ—§äº§ç‰©ï¼ˆä¿ç•™ç›®å½•æœ¬èº«ï¼‰'
-    Write-Host '  windows          æ„å»º Windows ç‹¬ç«‹ exe'
-    Write-Host '  linux            æ„å»º Linux é™æ€ CLI + Linux æ¡Œé¢äºŒè¿›åˆ¶ï¼ˆæ¡Œé¢éœ€ WSLï¼‰'
-    Write-Host '  android-debug    æ„å»º Android debug APKï¼ˆaarch64ï¼Œç­¾åï¼‰'
-    Write-Host '  android-release  æ„å»º Android release APKï¼ˆdebug keystore ç­¾åï¼Œä»…ä¾›æµ‹è¯•ï¼‰'
-    Write-Host '  msi              æ„å»º MSI å®‰è£…åŒ…ï¼Œå¹¶ç”Ÿæˆ .msi.sig ä¸ latest.json'
-    Write-Host '  all              ä¾æ¬¡æ‰§è¡Œ windowsã€msiã€linuxã€android-debugã€android-release'
+    Write-Host 'ÃüÁî£¨´óĞ¡Ğ´²»Ãô¸Ğ£©£º' -ForegroundColor Cyan
+    Write-Host '  clean            ÇåÀí¹¹½¨»º´æ£¬²¢Çå¿Õ artifacts\ ÏÂµÄ¾É²úÎï£¨±£ÁôÄ¿Â¼±¾Éí£©'
+    Write-Host '  windows          ¹¹½¨ Windows ¶ÀÁ¢ exe'
+    Write-Host '  linux            ¹¹½¨ Linux ¾²Ì¬ CLI + Linux ×ÀÃæ¶ş½øÖÆ£¨×ÀÃæĞè WSL£©'
+    Write-Host '  android-debug    ¹¹½¨ Android debug APK£¨aarch64£¬Ç©Ãû£©'
+    Write-Host '  android-release  ¹¹½¨ Android release APK£¨debug keystore Ç©Ãû£¬½ö¹©²âÊÔ£©'
+    Write-Host '  msi              ¹¹½¨ MSI °²×°°ü£¬²¢Éú³É .msi.sig Óë latest.json'
+    Write-Host '  all              ÒÀ´ÎÖ´ĞĞ windows¡¢msi¡¢linux¡¢android-debug¡¢android-release'
     Write-Host ''
-    Write-Host 'é€‰é¡¹ï¼š' -ForegroundColor Cyan
-    Write-Host '  -SkipFrontend    è·³è¿‡å‰ç«¯æ„å»ºï¼ˆè¦æ±‚ dist\ å·²æ˜¯æœ€æ–°ï¼‰'
-    Write-Host '  -Version <ver>   ä»…ç”¨äºæ ¸å¯¹ç‰ˆæœ¬ï¼ˆå®é™…ä»¥ tauri.conf.json ä¸ºå‡†ï¼‰'
-    Write-Host '  -Url <url>       å†™å…¥ latest.json çš„ MSI ä¸‹è½½åœ°å€'
-    Write-Host '  -Notes <text>    latest.json çš„æ›´æ–°è¯´æ˜'
-    Write-Host '  -Clean           æ„å»ºå‰å…ˆæ‰§è¡Œä¸€æ¬¡ clean'
-    Write-Host '  -Bundles <list>  å…¼å®¹æ—§ç”¨æ³•ï¼šmsi,exe,linux,android,portable æˆ– all'
+    Write-Host 'Ñ¡Ïî£º' -ForegroundColor Cyan
+    Write-Host '  -SkipFrontend    Ìø¹ıÇ°¶Ë¹¹½¨£¨ÒªÇó dist\ ÒÑÊÇ×îĞÂ£©'
+    Write-Host '  -Version <ver>   ½öÓÃÓÚºË¶Ô°æ±¾£¨Êµ¼ÊÒÔ tauri.conf.json Îª×¼£©'
+    Write-Host '  -Url <url>       Ğ´Èë latest.json µÄ MSI ÏÂÔØµØÖ·'
+    Write-Host '  -Notes <text>    latest.json µÄ¸üĞÂËµÃ÷'
+    Write-Host '  -Clean           ¹¹½¨Ç°ÏÈÖ´ĞĞÒ»´Î clean'
+    Write-Host '  -Bundles <list>  ¼æÈİ¾ÉÓÃ·¨£ºmsi,exe,linux,android,portable »ò all'
     Write-Host ''
-    Write-Host 'ç¤ºä¾‹ï¼š' -ForegroundColor Cyan
-    Write-Host '  build.bat                     æ‰“å°æœ¬èœå•'
-    Write-Host '  build.bat windows             åªæ„å»º Windows exe'
-    Write-Host '  build.bat all                 å…¨é‡æ„å»ºï¼ˆå¤±è´¥å³åœï¼‰'
-    Write-Host '  build.bat msi -Notes "ä¿®å¤è‹¥å¹²é—®é¢˜"'
+    Write-Host 'Ê¾Àı£º' -ForegroundColor Cyan
+    Write-Host '  build.bat                     ´òÓ¡±¾²Ëµ¥'
+    Write-Host '  build.bat windows             Ö»¹¹½¨ Windows exe'
+    Write-Host '  build.bat all                 È«Á¿¹¹½¨£¨Ê§°Ü¼´Í££©'
+    Write-Host '  build.bat msi -Notes "ĞŞ¸´Èô¸ÉÎÊÌâ"'
     Write-Host ''
-    Write-Host 'äº§ç‰©ï¼ˆartifacts\ï¼‰ï¼š' -ForegroundColor Cyan
+    Write-Host '²úÎï£¨artifacts\£©£º' -ForegroundColor Cyan
     Write-Host '  LanPipe_<version>_x64-windows.exe'
-    Write-Host '  LanPipe_<version>_x64_zh-CN.msiï¼ˆ+ .msi.sigã€latest.jsonï¼‰'
-    Write-Host '  LanPipe_<version>_x86_64-linuxã€lanpipe-cli_<version>_x86_64-linux'
-    Write-Host '  LanPipe_<version>_arm64-android-debug.apkã€LanPipe_<version>_arm64-android.apk'
+    Write-Host '  LanPipe_<version>_x64_zh-CN.msi£¨+ .msi.sig¡¢latest.json£©'
+    Write-Host '  LanPipe_<version>_x86_64-linux¡¢lanpipe-cli_<version>_x86_64-linux'
+    Write-Host '  LanPipe_<version>_arm64-android-debug.apk¡¢LanPipe_<version>_arm64-android.apk'
     Write-Host ''
-    Write-Host 'ç¯å¢ƒï¼šNode.js 18+ã€Rustï¼ˆcargoï¼‰ã€Windows PowerShell 5.1ï¼›Android å‘½ä»¤è¿˜éœ€è¦' -ForegroundColor DarkGray
-    Write-Host 'Android SDK/NDKã€JDK 17ï¼ˆè„šæœ¬ä¼šè‡ªåŠ¨è®¾ç½®ç¯å¢ƒå˜é‡ï¼‰ã€‚Linux æ¡Œé¢æ„å»ºéœ€è¦ WSLã€‚' -ForegroundColor DarkGray
+    Write-Host '»·¾³£ºNode.js 18+¡¢Rust£¨cargo£©¡¢Windows PowerShell 5.1£»Android ÃüÁî»¹ĞèÒª' -ForegroundColor DarkGray
+    Write-Host 'Android SDK/NDK¡¢JDK 17£¨½Å±¾»á×Ô¶¯ÉèÖÃ»·¾³±äÁ¿£©¡£Linux ×ÀÃæ¹¹½¨ĞèÒª WSL¡£' -ForegroundColor DarkGray
 }
 
-# ------------------------------------------------------------------ æ—§ -Bundles å…¼å®¹
+# ------------------------------------------------------------------ ¾É -Bundles ¼æÈİ
 function Invoke-LegacyBundles {
     $wanted = New-Object 'System.Collections.Generic.List[string]'
     $valid = @('msi', 'exe', 'linux', 'android', 'portable')
@@ -746,22 +746,22 @@ function Invoke-LegacyBundles {
                 continue
             }
             if ($valid -notcontains $name) {
-                throw ('æœªçŸ¥çš„ -Bundles å–å€¼ï¼š' + $piece + 'ï¼ˆå¯é€‰ï¼š' + ($valid -join 'ã€') + 'ï¼Œæˆ– allï¼‰')
+                throw ('Î´ÖªµÄ -Bundles È¡Öµ£º' + $piece + '£¨¿ÉÑ¡£º' + ($valid -join '¡¢') + '£¬»ò all£©')
             }
             if (-not $wanted.Contains($name)) { $wanted.Add($name) }
         }
     }
-    if ($wanted.Count -eq 0) { throw 'è¯·è‡³å°‘æŒ‡å®šä¸€ç§äº§ç‰©ç±»å‹ï¼Œä¾‹å¦‚ -Bundles msi,exe' }
-    Write-Notice ('ä½¿ç”¨å…¼å®¹æ¨¡å¼ -Bundlesï¼š' + ($wanted -join ', '))
+    if ($wanted.Count -eq 0) { throw 'ÇëÖÁÉÙÖ¸¶¨Ò»ÖÖ²úÎïÀàĞÍ£¬ÀıÈç -Bundles msi,exe' }
+    Write-Notice ('Ê¹ÓÃ¼æÈİÄ£Ê½ -Bundles£º' + ($wanted -join ', '))
     if ($Clean) { Invoke-Clean }
     if ($wanted.Contains('exe')) { Build-Windows }
     if ($wanted.Contains('msi')) { Build-Msi }
     if ($wanted.Contains('linux')) { Build-Linux }
     if ($wanted.Contains('android')) { Build-Android 'debug' }
-    if ($wanted.Contains('portable')) { Write-Notice 'portable ä¾¿æºç‰ˆ zip å·²ä¸åœ¨ä¸€é”®å‘½ä»¤ä¸­ï¼Œè¯·æ”¹ç”¨ tools\make-portable.ps1ã€‚' }
+    if ($wanted.Contains('portable')) { Write-Notice 'portable ±ãĞ¯°æ zip ÒÑ²»ÔÚÒ»¼üÃüÁîÖĞ£¬Çë¸ÄÓÃ tools\make-portable.ps1¡£' }
 }
 
-# ------------------------------------------------------------------ ä¸»åˆ†æ´¾
+# ------------------------------------------------------------------ Ö÷·ÖÅÉ
 try {
     $cmd = ''
     if ($Command) { $cmd = $Command.Trim().ToLowerInvariant() }
@@ -806,7 +806,7 @@ try {
             Show-Summary
         }
         'all' {
-            Write-Title 'å…¨é‡æ„å»ºï¼šwindows -> msi -> linux -> android-debug -> android-release'
+            Write-Title 'È«Á¿¹¹½¨£ºwindows -> msi -> linux -> android-debug -> android-release'
             Invoke-BuildStep 'windows' { Build-Windows }
             Invoke-BuildStep 'msi' { Build-Msi }
             Invoke-BuildStep 'linux' { Build-Linux }
@@ -819,7 +819,7 @@ try {
             exit 0
         }
         default {
-            Write-Fail ('æœªçŸ¥å‘½ä»¤ï¼š' + $Command)
+            Write-Fail ('Î´ÖªÃüÁî£º' + $Command)
             Show-Help
             exit 2
         }

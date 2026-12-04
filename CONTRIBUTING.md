@@ -102,12 +102,15 @@ Release 工作流会校验 tag 与 `apps/desktop/src-tauri/tauri.conf.json` 的 
 
 请附：Windows/Linux 版本、`诊断` 页导出的信息（`复制诊断信息`）、复现步骤、期望与实际结果。
 
-推送前检查与定时清理：
+提交与推送前清理（人类与 AI 一致）：
 
 ```powershell
 # 启用 pre-push 钩子（每份 clone 一次）：推送前自动跑 clean-check，有临时文件会阻止推送
 git config core.hooksPath .githooks
 
-# 注册每周定时清理（只清临时残留，不删构建缓存）；卸载加 -Remove
-powershell -ExecutionPolicy Bypass -File tools\install-clean-task.ps1
+# 提交/推送前手动检查；需要清临时残留时再跑 -Stale（不删构建缓存）
+powershell -ExecutionPolicy Bypass -File tools\clean-check.ps1
+powershell -ExecutionPolicy Bypass -File tools\clean.ps1 -Stale
 ```
+
+Windows 脚本编码：`.ps1` / `.bat` 统一保存为 **ANSI（GBK）+ CRLF、无 BOM**（PowerShell 5.1 与 cmd 按本地 ANSI 解析；BOM 会破坏 `cmd` 批处理与部分旧工具）。`.sh` / `.yml` / `.json` / `.ts` 等仍使用 LF。

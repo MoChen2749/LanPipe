@@ -370,7 +370,8 @@ Windows 上若 `cargo test` 报 MSVC `D8050`（编译 ring 时无法写入调试
 - 清空 `artifacts\` 下的打包产物用 `-Artifacts`（保留目录本身）。
 - 脚本不会删除 `.git`、源码、锁文件、`.keys\`，也不会删除 `artifacts\` 目录本身；命令细节见 [CONTRIBUTING.md](CONTRIBUTING.md) 的「清理」一节。
 - 推送前自动检查：仓库自带 `.githooks\pre-push`，启用一次 `git config core.hooksPath .githooks` 后，`git push` 会先跑 `clean-check.ps1`，工作区有应清理/应忽略的文件时阻止推送。
-- 定时清理（可选）：`powershell -ExecutionPolicy Bypass -File tools\install-clean-task.ps1` 注册 Windows 计划任务，每周日 03:30 执行 `clean.ps1 -Stale`；卸载用同脚本加 `-Remove`。
+- 提交/推送约定（人类与 AI 一致）：每次提交、推送前先跑 `clean-check.ps1`（`pre-push` 钩子会自动再跑一次）；任务结束前用 `clean.ps1 -Stale` 清掉临时残留。本项目不注册系统计划任务，清理由贡献者/AI 在流程中主动执行。
+- 产物与缓存不入库：`artifacts\`（安装包/APK/二进制）、`target\`、`dist\`、`dist-bin\`、`dist-linux\` 均在 `.gitignore` 内，只保留源码与文档。
 
 ## 11. 许可证
 

@@ -1186,8 +1186,20 @@ ot_required），诊断页新增「本地网络权限」行：已授予 / 未授
 - 启用方式（每份 clone 一次）：`git config core.hooksPath .githooks`。本机已启用。
 - 跳过钩子（仅确需时）：`git push --no-verify`。
 
-**定时清理**
-- 新增 `tools/install-clean-task.ps1`：注册 Windows 计划任务 `LanPipe Clean Stale`，每周日 03:30 执行 `tools\clean.ps1 -Stale`（只清临时日志/未跟踪备份/docs 临时图/空标题目录，不删 `target`、不动已跟踪文件）。
-- 参数：`-TaskName`、`-Day`（`SUN`…`SAT` 或英文全称）、`-Time`、`-Remove`。
-- 本机已注册（`schtasks /Query /TN "LanPipe Clean Stale" /V /FO LIST` 可见，Next Run Time 2026/12/6 03:30）。
-- 去敏范围：`.keys/`、`artifacts/*.msi`/`sig`/`latest.json`、`*.log`、`dist-bin`、`target` 均在 `.gitignore` 内；提交前 `clean-check.ps1` 复查。
+**AI / 贡献者清理约定（不做系统定时任务）**
+- 不注册任何 Windows 计划任务；清理由 AI/贡献者在流程中主动执行。
+- 每次提交、推送前：`powershell -ExecutionPolicy Bypass -File tools\clean-check.ps1`（`pre-push` 钩子会自动执行同一检查并阻止不合规推送）。
+- 任务收尾时：`powershell -ExecutionPolicy Bypass -File tools\clean.ps1 -Stale`（只清临时日志/未跟踪备份/docs 临时图/空标题目录，不删 `target`、不动已跟踪文件）。
+- 产物与缓存不入库：`artifacts\`、`target\`、`dist\`、`dist-bin\`、`dist-linux\` 均在 `.gitignore` 内，仓库只保留源码、文档与必要截图。
+
+**Windows 脚本编码约定**
+- `.ps1` / `.bat` 统一 **ANSI（GBK）+ CRLF、无 BOM**：PowerShell 5.1 与 `cmd.exe` 都按本地 ANSI 解析；UTF-8 BOM 会打坏 `cmd` 批处理（首行 `@echo off` 变成带 BOM 的标记）并影响部分旧工具。
+- 中文 `.ps1` 用 ANSI 保存后，PS 5.1 默认按 ANSI 读取，注释与字符串正常；不得再写 BOM。
+- `.sh` / `.yml` / `.json` / `.ts` / `.css` 等仍为 LF（由 `.gitattributes` 约束）。
+
+### 16.33 `build.bat` 交互菜单与产物策略（2026-12-05）
+
+- 双击 `build.bat`（无参数）显示编号菜单，输入数字后回车执行对应命令，结束后 `pause`；带参数时（如 `build.bat windows`）按原样直接执行并把退出码传给调用方，便于 CI/脚本调用。
+- 菜单命令：`clean`、`windows`、`linux`、`android-debug`、`android-release`、`msi`、`all`，编号 1–7，0 退出。
+- `build.bat` 只做 `chcp 936` + 转调 `tools\package.ps1`，不承载构建逻辑；编码为 ANSI（GBK）+ CRLF、无 BOM。
+- 产物统一输出到 `artifacts\`，该目录整体不入库（`/artifacts/` 在 `.gitignore`），仓库中不提交 exe/MSI/APK/二进制/`latest.json`/签名；需要产物时本地运行 `build.bat` 相应命令。

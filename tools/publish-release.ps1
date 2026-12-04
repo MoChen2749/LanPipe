@@ -1,9 +1,9 @@
-ï»¿# ç”Ÿæˆè‡ªåŠ¨æ›´æ–°æ¸…å• latest.jsonï¼ˆé…åˆ tauri-plugin-updaterï¼‰
-# ç”¨æ³•ç¤ºä¾‹ï¼ˆæœ¬åœ°ï¼‰ï¼š
+# Éú³É×Ô¶¯¸üÐÂÇåµ¥ latest.json£¨ÅäºÏ tauri-plugin-updater£©
+# ÓÃ·¨Ê¾Àý£¨±¾µØ£©£º
 #   $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = "lanpipe-dev-key"
 #   .\tools\publish-release.ps1 -Installer "target\release\bundle\msi\LanPipe_0.1.1_x64_zh-CN.msi" `
-#       -Version "0.1.1" -Notes "ä¿®å¤è‹¥å¹²é—®é¢˜" -Url "https://example.com/lanpipe/LanPipe_0.1.1_x64_zh-CN.msi"
-# CI ç”¨æ³•ï¼šç§é’¥å†…å®¹æ”¾åœ¨çŽ¯å¢ƒå˜é‡ TAURI_SIGNING_PRIVATE_KEYï¼Œå£ä»¤æ”¾åœ¨ TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+#       -Version "0.1.1" -Notes "ÐÞ¸´Èô¸ÉÎÊÌâ" -Url "https://example.com/lanpipe/LanPipe_0.1.1_x64_zh-CN.msi"
+# CI ÓÃ·¨£ºË½Ô¿ÄÚÈÝ·ÅÔÚ»·¾³±äÁ¿ TAURI_SIGNING_PRIVATE_KEY£¬¿ÚÁî·ÅÔÚ TAURI_SIGNING_PRIVATE_KEY_PASSWORD
 param(
     [Parameter(Mandatory = $true)][string]$Installer,
     [Parameter(Mandatory = $true)][string]$Version,
@@ -14,12 +14,12 @@ param(
     [string]$OutFile = "target/release/bundle/latest.json"
 )
 
-# ä¸ä½¿ç”¨ Stopï¼šPS 5.1 ä¸‹åŽŸç”Ÿå‘½ä»¤ï¼ˆnpx/tauriï¼‰å†™ stderr ä¼šæŠ› NativeCommandError é€ æˆå‡å¤±è´¥ï¼Œ
-# è¿™é‡Œç»Ÿä¸€ç”¨ Continue + æ˜¾å¼é€€å‡ºç æ£€æŸ¥ï¼Œtrap åªè´Ÿè´£æŠŠæœªæ•èŽ·å¼‚å¸¸è½¬æˆé€€å‡ºç  1ã€‚
+# ²»Ê¹ÓÃ Stop£ºPS 5.1 ÏÂÔ­ÉúÃüÁî£¨npx/tauri£©Ð´ stderr »áÅ× NativeCommandError Ôì³É¼ÙÊ§°Ü£¬
+# ÕâÀïÍ³Ò»ÓÃ Continue + ÏÔÊ½ÍË³öÂë¼ì²é£¬trap Ö»¸ºÔð°ÑÎ´²¶»ñÒì³£×ª³ÉÍË³öÂë 1¡£
 $ErrorActionPreference = "Continue"
 trap {
     Write-Host ""
-    Write-Host ("[publish-release] å¤±è´¥ï¼š" + $_.Exception.Message) -ForegroundColor Red
+    Write-Host ("[publish-release] Ê§°Ü£º" + $_.Exception.Message) -ForegroundColor Red
     exit 1
 }
 $root = Split-Path -Parent $PSScriptRoot
@@ -31,19 +31,19 @@ function Resolve-RepoPath([string]$path) {
 
 $installerPath = Resolve-RepoPath $Installer
 $outPath = Resolve-RepoPath $OutFile
-if (-not (Test-Path -LiteralPath $installerPath)) { throw "æ‰¾ä¸åˆ°å®‰è£…åŒ…ï¼š$installerPath" }
+if (-not (Test-Path -LiteralPath $installerPath)) { throw "ÕÒ²»µ½°²×°°ü£º$installerPath" }
 
 $signPassword = if ($Password) { $Password } else { $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD }
 if (-not $signPassword) {
-    throw "è¯·å…ˆè®¾ç½® TAURI_SIGNING_PRIVATE_KEY_PASSWORDï¼ˆæœ¬æ¬¡å¼€å‘å¯†é’¥å£ä»¤ä¸º lanpipe-dev-keyï¼Œæ­£å¼å‘å¸ƒè¯·æ¢å¯†é’¥ï¼‰"
+    throw "ÇëÏÈÉèÖÃ TAURI_SIGNING_PRIVATE_KEY_PASSWORD£¨±¾´Î¿ª·¢ÃÜÔ¿¿ÚÁîÎª lanpipe-dev-key£¬ÕýÊ½·¢²¼Çë»»ÃÜÔ¿£©"
 }
 
-# ç§é’¥ä¼˜å…ˆç”¨æ–‡ä»¶ï¼ˆæœ¬åœ°ï¼‰ï¼›CI é‡Œ .keys/ ä¸å…¥åº“ï¼Œæ”¹ç”¨ TAURI_SIGNING_PRIVATE_KEY å†…å®¹å†™ä¸´æ—¶æ–‡ä»¶ã€‚
+# Ë½Ô¿ÓÅÏÈÓÃÎÄ¼þ£¨±¾µØ£©£»CI Àï .keys/ ²»Èë¿â£¬¸ÄÓÃ TAURI_SIGNING_PRIVATE_KEY ÄÚÈÝÐ´ÁÙÊ±ÎÄ¼þ¡£
 $keyFile = Resolve-RepoPath $KeyPath
 $tempKey = $null
 if (-not (Test-Path -LiteralPath $keyFile)) {
     if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)) {
-        throw "æ‰¾ä¸åˆ°ç§é’¥ï¼š$keyFileï¼Œä¸”æœªè®¾ç½®çŽ¯å¢ƒå˜é‡ TAURI_SIGNING_PRIVATE_KEY"
+        throw "ÕÒ²»µ½Ë½Ô¿£º$keyFile£¬ÇÒÎ´ÉèÖÃ»·¾³±äÁ¿ TAURI_SIGNING_PRIVATE_KEY"
     }
     $tempKey = Join-Path ([System.IO.Path]::GetTempPath()) ("lanpipe-updater-" + [guid]::NewGuid().ToString("N") + ".key")
     [System.IO.File]::WriteAllText($tempKey, $env:TAURI_SIGNING_PRIVATE_KEY, (New-Object System.Text.UTF8Encoding($false)))
@@ -55,7 +55,7 @@ if (-not ($env:PATH -split ";" | Where-Object { $_ -ieq $cargoBin })) {
     $env:PATH = "$cargoBin;$env:PATH"
 }
 
-# tauri signer ä¸å…è®¸åŒæ—¶ç”¨ --private-key-path å’Œ TAURI_SIGNING_PRIVATE_KEYï¼Œä¸´æ—¶åŽ»æŽ‰çŽ¯å¢ƒå˜é‡é¿å…å‚æ•°å†²çªã€‚
+# tauri signer ²»ÔÊÐíÍ¬Ê±ÓÃ --private-key-path ºÍ TAURI_SIGNING_PRIVATE_KEY£¬ÁÙÊ±È¥µô»·¾³±äÁ¿±ÜÃâ²ÎÊý³åÍ»¡£
 $savedKeyEnv = $env:TAURI_SIGNING_PRIVATE_KEY
 if ($tempKey) { Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY -ErrorAction SilentlyContinue }
 
@@ -64,7 +64,7 @@ try {
     $npxCmd = Get-Command npx.cmd -ErrorAction SilentlyContinue | Select-Object -First 1
     $npx = if ($npxCmd) { $npxCmd.Source } else { "npx" }
     & $npx --no-install tauri signer sign --private-key-path $keyFile --password $signPassword --app-version $Version $installerPath
-    if ($LASTEXITCODE -ne 0) { throw "tauri signer sign å¤±è´¥ï¼ˆexit=$LASTEXITCODEï¼‰" }
+    if ($LASTEXITCODE -ne 0) { throw "tauri signer sign Ê§°Ü£¨exit=$LASTEXITCODE£©" }
 } finally {
     Pop-Location
     if ($savedKeyEnv) { $env:TAURI_SIGNING_PRIVATE_KEY = $savedKeyEnv }
@@ -72,7 +72,7 @@ try {
 }
 
 $sigPath = "$installerPath.sig"
-if (-not (Test-Path -LiteralPath $sigPath)) { throw "æœªç”Ÿæˆç­¾åæ–‡ä»¶ï¼š$sigPath" }
+if (-not (Test-Path -LiteralPath $sigPath)) { throw "Î´Éú³ÉÇ©ÃûÎÄ¼þ£º$sigPath" }
 $signature = (Get-Content -LiteralPath $sigPath -Raw).Trim()
 
 $manifest = [ordered]@{
@@ -88,7 +88,7 @@ $manifest = [ordered]@{
 }
 
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $outPath) | Out-Null
-# JSON å¿…é¡»æ˜¯ UTF-8 æ—  BOMï¼šserde_json ä¸æŽ¥å— BOMï¼Œå¦åˆ™æ›´æ–°æ£€æŸ¥ä¼šè§£æžå¤±è´¥ã€‚
+# JSON ±ØÐëÊÇ UTF-8 ÎÞ BOM£ºserde_json ²»½ÓÊÜ BOM£¬·ñÔò¸üÐÂ¼ì²é»á½âÎöÊ§°Ü¡£
 $json = $manifest | ConvertTo-Json -Depth 6
 [System.IO.File]::WriteAllText($outPath, $json, (New-Object System.Text.UTF8Encoding($false)))
 Write-Host "latest.json -> $outPath"

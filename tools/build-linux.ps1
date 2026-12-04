@@ -1,19 +1,19 @@
-ï»¿<#
+<#
 .SYNOPSIS
-    LanPipe Linux æ„å»ºè¾…åŠ©è„šæœ¬ã€‚
+    LanPipe Linux ¹¹½¨¸¨Öú½Å±¾¡£
 
 .DESCRIPTION
-    cli     åœ¨ Windows ä¸Šç”¨ rust-lld + musl äº¤å‰ç¼–è¯‘é™æ€ Linux CLIï¼ˆä¸éœ€è¦ WSLï¼‰ã€‚
-    desktop åœ¨ WSL ä¸­æ„å»º Linux æ¡Œé¢äºŒè¿›åˆ¶ï¼ˆéœ€è¦å·²å®‰è£… WSL å‘è¡Œç‰ˆï¼‰ã€‚
-    bundle  å…ˆ cli å† desktopã€‚
-    deps    åœ¨ WSL ä¸­å®‰è£…æ„å»ºä¾èµ–ã€‚
+    cli     ÔÚ Windows ÉÏÓÃ rust-lld + musl ½»²æ±àÒë¾²Ì¬ Linux CLI£¨²»ĞèÒª WSL£©¡£
+    desktop ÔÚ WSL ÖĞ¹¹½¨ Linux ×ÀÃæ¶ş½øÖÆ£¨ĞèÒªÒÑ°²×° WSL ·¢ĞĞ°æ£©¡£
+    bundle  ÏÈ cli ÔÙ desktop¡£
+    deps    ÔÚ WSL ÖĞ°²×°¹¹½¨ÒÀÀµ¡£
 
-    é€€å‡ºç çº¦å®šï¼š
-        0  æˆåŠŸ
-        1  æ„å»ºå¤±è´¥
-        3  WSL ä¸å¯ç”¨ï¼ˆæœªå®‰è£… wsl.exeï¼Œæˆ–æ²¡æœ‰å¯ç”¨çš„ Ubuntu/lanpipe å‘è¡Œç‰ˆï¼‰
+    ÍË³öÂëÔ¼¶¨£º
+        0  ³É¹¦
+        1  ¹¹½¨Ê§°Ü
+        3  WSL ²»¿ÉÓÃ£¨Î´°²×° wsl.exe£¬»òÃ»ÓĞ¿ÉÓÃµÄ Ubuntu/lanpipe ·¢ĞĞ°æ£©
 
-    æœ¬æ–‡ä»¶å¿…é¡»ä¿å­˜ä¸º UTF-8 å¸¦ BOMï¼Œå¦åˆ™ Windows PowerShell 5.1 ä¼šæŠŠä¸­æ–‡æŒ‰ ANSI è§£æã€‚
+    ±¾ÎÄ¼ş±ØĞë±£´æÎª UTF-8 ´ø BOM£¬·ñÔò Windows PowerShell 5.1 »á°ÑÖĞÎÄ°´ ANSI ½âÎö¡£
 #>
 [CmdletBinding()]
 param(
@@ -41,8 +41,8 @@ function Write-Title([string]$text) {
     Write-Host ('==> ' + $text) -ForegroundColor Cyan
 }
 function Write-Detail([string]$text) { Write-Host ('    ' + $text) -ForegroundColor Gray }
-function Write-Ok([string]$text) { Write-Host ('[å®Œæˆ] ' + $text) -ForegroundColor Green }
-function Write-Notice([string]$text) { Write-Host ('[æç¤º] ' + $text) -ForegroundColor Yellow }
+function Write-Ok([string]$text) { Write-Host ('[Íê³É] ' + $text) -ForegroundColor Green }
+function Write-Notice([string]$text) { Write-Host ('[ÌáÊ¾] ' + $text) -ForegroundColor Yellow }
 
 function Format-Size([long]$bytes) {
     if ($bytes -ge 1MB) { return ('{0:N2} MB' -f ($bytes / 1MB)) }
@@ -56,7 +56,7 @@ function Resolve-Tool([string]$name, [string]$friendly, [string[]]$candidates) {
     foreach ($candidate in $candidates) {
         if ($candidate -and (Test-Path -LiteralPath $candidate)) { return $candidate }
     }
-    throw ('æœªæ‰¾åˆ° ' + $friendly + 'ï¼ˆ' + $name + 'ï¼‰ã€‚è¯·å®‰è£… Rust å·¥å…·é“¾åé‡è¯•ã€‚')
+    throw ('Î´ÕÒµ½ ' + $friendly + '£¨' + $name + '£©¡£Çë°²×° Rust ¹¤¾ßÁ´ºóÖØÊÔ¡£')
 }
 
 function Initialize-Toolchain {
@@ -68,30 +68,30 @@ function Initialize-Toolchain {
 
     $versionInfo = & $script:RustcExe -vV 2>&1
     $hostLine = @($versionInfo | Where-Object { $_ -match '^host:\s*(\S+)' }) | Select-Object -First 1
-    if (-not $hostLine) { throw 'æ— æ³•ä» rustc -vV è§£æ host tripleã€‚' }
+    if (-not $hostLine) { throw 'ÎŞ·¨´Ó rustc -vV ½âÎö host triple¡£' }
     $script:HostTriple = ([regex]::Match([string]$hostLine, '^host:\s*(\S+)')).Groups[1].Value
-    Write-Detail ('rustc hostï¼š' + $script:HostTriple)
+    Write-Detail ('rustc host£º' + $script:HostTriple)
 }
 
 function Build-Cli {
     Initialize-Toolchain
     $target = 'x86_64-unknown-linux-musl'
-    Write-Title ('äº¤å‰ç¼–è¯‘ Linux é™æ€ CLIï¼ˆ' + $target + 'ï¼‰')
+    Write-Title ('½»²æ±àÒë Linux ¾²Ì¬ CLI£¨' + $target + '£©')
 
     $installed = @(& $script:RustupExe target list --installed 2>&1 | ForEach-Object { ([string]$_).Trim() })
     if ($installed -notcontains $target) {
-        Write-Notice ('rustup æœªå®‰è£… target ' + $target + 'ï¼Œå°è¯•è‡ªåŠ¨å®‰è£… ...')
+        Write-Notice ('rustup Î´°²×° target ' + $target + '£¬³¢ÊÔ×Ô¶¯°²×° ...')
         & $script:RustupExe target add $target
-        if ($LASTEXITCODE -ne 0) { throw ('rustup target add ' + $target + ' å¤±è´¥ã€‚') }
+        if ($LASTEXITCODE -ne 0) { throw ('rustup target add ' + $target + ' Ê§°Ü¡£') }
     }
 
     $sysroot = (& $script:RustcExe --print sysroot 2>&1 | Out-String).Trim()
-    if (-not $sysroot) { throw 'æ— æ³•è·å– rustc sysrootã€‚' }
+    if (-not $sysroot) { throw 'ÎŞ·¨»ñÈ¡ rustc sysroot¡£' }
     $lld = Join-Path $sysroot ('lib\rustlib\' + $script:HostTriple + '\bin\rust-lld.exe')
     if (-not (Test-Path -LiteralPath $lld)) {
-        throw ('æœªæ‰¾åˆ° rust-lldï¼š' + $lld + 'ã€‚è¯·ç¡®è®¤ Rust stable å·¥å…·é“¾å®Œæ•´ï¼ˆrustup component add llvm-toolsï¼‰ã€‚')
+        throw ('Î´ÕÒµ½ rust-lld£º' + $lld + '¡£ÇëÈ·ÈÏ Rust stable ¹¤¾ßÁ´ÍêÕû£¨rustup component add llvm-tools£©¡£')
     }
-    Write-Detail ('rust-lldï¼š' + $lld)
+    Write-Detail ('rust-lld£º' + $lld)
 
     $savedLinker = $env:CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER
     $savedRustFlags = $env:RUSTFLAGS
@@ -104,13 +104,13 @@ function Build-Cli {
         $env:CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER = $savedLinker
         $env:RUSTFLAGS = $savedRustFlags
     }
-    if ($code -ne 0) { throw ('cargo build --target ' + $target + ' å¤±è´¥ï¼ˆé€€å‡ºç  ' + $code + 'ï¼‰ã€‚') }
+    if ($code -ne 0) { throw ('cargo build --target ' + $target + ' Ê§°Ü£¨ÍË³öÂë ' + $code + '£©¡£') }
 
     $binary = Join-Path $script:Root ('target\' + $target + '\release\lanpipe-cli')
-    if (-not (Test-Path -LiteralPath $binary)) { throw ('æœªæ‰¾åˆ°äº¤å‰ç¼–è¯‘äº§ç‰©ï¼š' + $binary) }
+    if (-not (Test-Path -LiteralPath $binary)) { throw ('Î´ÕÒµ½½»²æ±àÒë²úÎï£º' + $binary) }
     $bytes = [System.IO.File]::ReadAllBytes($binary)
     if ($bytes.Length -lt 4 -or $bytes[0] -ne 0x7F -or $bytes[1] -ne 0x45 -or $bytes[2] -ne 0x4C -or $bytes[3] -ne 0x46) {
-        throw ('äº§ç‰©ä¸æ˜¯ ELF æ–‡ä»¶ï¼š' + $binary)
+        throw ('²úÎï²»ÊÇ ELF ÎÄ¼ş£º' + $binary)
     }
 
     $outDir = Join-Path $script:Root 'dist-linux'
@@ -119,9 +119,9 @@ function Build-Cli {
     Copy-Item -LiteralPath $binary -Destination $dest -Force
     $size = (Get-Item -LiteralPath $dest).Length
     $sha = (Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash.ToLowerInvariant()
-    Write-Host ('[äº§ç‰©] dist-linux\lanpipe-cli') -ForegroundColor White
-    Write-Host ('       å¤§å°ï¼š{0:N0} å­—èŠ‚ï¼ˆ{1}ï¼‰' -f $size, (Format-Size $size)) -ForegroundColor Gray
-    Write-Host ('       SHA256ï¼š' + $sha) -ForegroundColor Yellow
+    Write-Host ('[²úÎï] dist-linux\lanpipe-cli') -ForegroundColor White
+    Write-Host ('       ´óĞ¡£º{0:N0} ×Ö½Ú£¨{1}£©' -f $size, (Format-Size $size)) -ForegroundColor Gray
+    Write-Host ('       SHA256£º' + $sha) -ForegroundColor Yellow
 }
 
 function Get-WslDistro([string]$Preferred) {
@@ -139,18 +139,18 @@ function Get-WslDistro([string]$Preferred) {
             ForEach-Object { ([string]$_).Replace([string][char]0, '').Trim() } |
             Where-Object { $_ -ne '' })
     }
-    Write-Detail ('WSL å‘è¡Œç‰ˆï¼š' + ($(if ($names.Count) { $names -join ', ' } else { 'ï¼ˆæ— ï¼‰' })))
+    Write-Detail ('WSL ·¢ĞĞ°æ£º' + ($(if ($names.Count) { $names -join ', ' } else { '£¨ÎŞ£©' })))
     if ($code -ne 0 -or $names.Count -eq 0) { return $null }
 
     if ($Preferred) {
         if ($names -contains $Preferred) { return $Preferred }
-        Write-Notice ('æŒ‡å®šçš„ WSL å‘è¡Œç‰ˆä¸å­˜åœ¨ï¼š' + $Preferred)
+        Write-Notice ('Ö¸¶¨µÄ WSL ·¢ĞĞ°æ²»´æÔÚ£º' + $Preferred)
         return $null
     }
     foreach ($name in $names) {
         if ($name -match 'Ubuntu|lanpipe') { return $name }
     }
-    Write-Notice 'æœªæ‰¾åˆ° Ubuntu/lanpipe å‘è¡Œç‰ˆï¼ˆdocker-desktop ç­‰å‘è¡Œç‰ˆä¸èƒ½ç”¨äºæ„å»ºï¼‰ã€‚'
+    Write-Notice 'Î´ÕÒµ½ Ubuntu/lanpipe ·¢ĞĞ°æ£¨docker-desktop µÈ·¢ĞĞ°æ²»ÄÜÓÃÓÚ¹¹½¨£©¡£'
     return $null
 }
 
@@ -158,12 +158,12 @@ function Assert-WslDistro {
     $distro = Get-WslDistro $Distro
     if (-not $distro) {
         Write-Host ''
-        Write-Host '[è·³è¿‡] WSL ä¸å¯ç”¨ï¼Œæ— æ³•æ„å»º Linux æ¡Œé¢äºŒè¿›åˆ¶ã€‚' -ForegroundColor Yellow
-        Write-Host '       å®‰è£…æ–¹å¼ï¼šä»¥ç®¡ç†å‘˜èº«ä»½è¿è¡Œ `wsl --install -d Ubuntu`ï¼Œé‡å¯åå†è¯•ã€‚' -ForegroundColor Yellow
-        Write-Host '       Linux é™æ€ CLI ä¸ä¾èµ– WSLï¼Œå¯ç”¨ -Command cli å•ç‹¬æ„å»ºã€‚' -ForegroundColor Yellow
+        Write-Host '[Ìø¹ı] WSL ²»¿ÉÓÃ£¬ÎŞ·¨¹¹½¨ Linux ×ÀÃæ¶ş½øÖÆ¡£' -ForegroundColor Yellow
+        Write-Host '       °²×°·½Ê½£ºÒÔ¹ÜÀíÔ±Éí·İÔËĞĞ `wsl --install -d Ubuntu`£¬ÖØÆôºóÔÙÊÔ¡£' -ForegroundColor Yellow
+        Write-Host '       Linux ¾²Ì¬ CLI ²»ÒÀÀµ WSL£¬¿ÉÓÃ -Command cli µ¥¶À¹¹½¨¡£' -ForegroundColor Yellow
         exit 3
     }
-    Write-Detail ('ä½¿ç”¨ WSL å‘è¡Œç‰ˆï¼š' + $distro)
+    Write-Detail ('Ê¹ÓÃ WSL ·¢ĞĞ°æ£º' + $distro)
     return $distro
 }
 
@@ -174,7 +174,7 @@ function ConvertTo-WslPath([string]$windowsPath) {
         $rest = $matches[2].Replace('\', '/')
         return ('/mnt/' + $drive + '/' + $rest)
     }
-    throw ('æ— æ³•æŠŠ Windows è·¯å¾„è½¬æ¢ä¸º WSL è·¯å¾„ï¼š' + $windowsPath)
+    throw ('ÎŞ·¨°Ñ Windows Â·¾¶×ª»»Îª WSL Â·¾¶£º' + $windowsPath)
 }
 
 function Invoke-InWsl([string]$distro, [string]$bashCommand) {
@@ -218,11 +218,11 @@ fi
     [System.IO.File]::WriteAllText($shPath, $scriptBody, (New-Object System.Text.UTF8Encoding($false)))
     $shWsl = ConvertTo-WslPath $shPath
 
-    Write-Detail ('WSL æºç›®å½•ï¼š' + $sourceWsl + ' -> ' + $script:WslSourceDir)
+    Write-Detail ('WSL Ô´Ä¿Â¼£º' + $sourceWsl + ' -> ' + $script:WslSourceDir)
     & $script:WslExe -d $distro -u root -- bash $shWsl
     $code = $LASTEXITCODE
     if ($null -eq $code) { $code = 0 }
-    if ($code -ne 0) { throw ('WSL æ„å»ºå¤±è´¥ï¼ˆé€€å‡ºç  ' + $code + 'ï¼‰ï¼Œè¯·æŸ¥çœ‹ä¸Šæ–¹æ—¥å¿—ã€‚') }
+    if ($code -ne 0) { throw ('WSL ¹¹½¨Ê§°Ü£¨ÍË³öÂë ' + $code + '£©£¬Çë²é¿´ÉÏ·½ÈÕÖ¾¡£') }
 
     $outDir = Join-Path $script:Root 'dist-linux'
     if (-not (Test-Path -LiteralPath $outDir)) {
@@ -232,22 +232,22 @@ fi
 
 function Build-Desktop {
     $distro = Assert-WslDistro
-    Write-Title ('åœ¨ WSLï¼ˆ' + $distro + 'ï¼‰ä¸­æ„å»º Linux æ¡Œé¢äºŒè¿›åˆ¶')
+    Write-Title ('ÔÚ WSL£¨' + $distro + '£©ÖĞ¹¹½¨ Linux ×ÀÃæ¶ş½øÖÆ')
     Invoke-InWsl $distro 'bash tools/build-linux.sh desktop'
     $binary = Join-Path $script:Root 'dist-linux\lanpipe'
     if (-not (Test-Path -LiteralPath $binary)) {
-        throw ('WSL æ„å»ºç»“æŸï¼Œä½†æœªæ‰¾åˆ° Linux æ¡Œé¢äºŒè¿›åˆ¶ï¼š' + $binary)
+        throw ('WSL ¹¹½¨½áÊø£¬µ«Î´ÕÒµ½ Linux ×ÀÃæ¶ş½øÖÆ£º' + $binary)
     }
     $size = (Get-Item -LiteralPath $binary).Length
     $sha = (Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash.ToLowerInvariant()
-    Write-Host ('[äº§ç‰©] dist-linux\lanpipe') -ForegroundColor White
-    Write-Host ('       å¤§å°ï¼š{0:N0} å­—èŠ‚ï¼ˆ{1}ï¼‰' -f $size, (Format-Size $size)) -ForegroundColor Gray
-    Write-Host ('       SHA256ï¼š' + $sha) -ForegroundColor Yellow
+    Write-Host ('[²úÎï] dist-linux\lanpipe') -ForegroundColor White
+    Write-Host ('       ´óĞ¡£º{0:N0} ×Ö½Ú£¨{1}£©' -f $size, (Format-Size $size)) -ForegroundColor Gray
+    Write-Host ('       SHA256£º' + $sha) -ForegroundColor Yellow
 }
 
 function Install-WslDeps {
     $distro = Assert-WslDistro
-    Write-Title ('åœ¨ WSLï¼ˆ' + $distro + 'ï¼‰ä¸­å®‰è£…æ„å»ºä¾èµ–')
+    Write-Title ('ÔÚ WSL£¨' + $distro + '£©ÖĞ°²×°¹¹½¨ÒÀÀµ')
     Invoke-InWsl $distro 'bash tools/build-linux.sh deps'
 }
 
@@ -260,11 +260,11 @@ try {
             Build-Desktop
         }
         'deps' { Install-WslDeps }
-        default { throw ('æœªçŸ¥å‘½ä»¤ï¼š' + $Command) }
+        default { throw ('Î´ÖªÃüÁî£º' + $Command) }
     }
 } catch {
     Write-Host ''
-    Write-Host ('[å¤±è´¥] ' + $_.Exception.Message) -ForegroundColor Red
+    Write-Host ('[Ê§°Ü] ' + $_.Exception.Message) -ForegroundColor Red
     exit 1
 }
 

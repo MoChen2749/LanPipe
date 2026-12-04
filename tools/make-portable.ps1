@@ -1,5 +1,5 @@
-ï»¿# ç”Ÿæˆä¾¿æºç‰ˆ zipï¼šexe + LICENSE + ç®€æ˜è¯´æ˜
-# ç”¨æ³•ï¼š pwsh -ExecutionPolicy Bypass -File tools/make-portable.ps1
+# Éú³É±ãĞ¯°æ zip£ºexe + LICENSE + ¼òÃ÷ËµÃ÷
+# ÓÃ·¨£º pwsh -ExecutionPolicy Bypass -File tools/make-portable.ps1
 $ErrorActionPreference = 'Stop'
 
 $root = Split-Path -Parent $PSScriptRoot
@@ -16,18 +16,18 @@ $license = Join-Path $root 'LICENSE'
 if (Test-Path $license) { Copy-Item $license (Join-Path $stage 'LICENSE') }
 
 $lines = @(
-    "LanPipe $version ä¾¿æºç‰ˆ",
+    "LanPipe $version ±ãĞ¯°æ",
     "=====================",
     "",
-    "åŒå‡» LanPipe.exe ç›´æ¥è¿è¡Œï¼Œæ— éœ€å®‰è£…ï¼›æ•°æ®ä¿å­˜åœ¨ %APPDATA%\LanPipeã€‚",
+    "Ë«»÷ LanPipe.exe Ö±½ÓÔËĞĞ£¬ÎŞĞè°²×°£»Êı¾İ±£´æÔÚ %APPDATA%\LanPipe¡£",
     "",
-    "- æ¥æ”¶çš„æ–‡ä»¶é»˜è®¤ä¿å­˜åˆ°ï¼š%USERPROFILE%\Downloads\LanPipe",
-    "- é˜²ç«å¢™æ”¾è¡Œã€å¼€æœºè‡ªå¯ã€æ‰˜ç›˜å¯åœ¨ã€Œè®¾ç½®ã€é‡Œé…ç½®",
-    "- å¸è½½ï¼šå…ˆå…³é—­å¼€æœºè‡ªå¯ï¼Œå†åˆ é™¤æœ¬ç›®å½•å³å¯",
+    "- ½ÓÊÕµÄÎÄ¼şÄ¬ÈÏ±£´æµ½£º%USERPROFILE%\Downloads\LanPipe",
+    "- ·À»ğÇ½·ÅĞĞ¡¢¿ª»ú×ÔÆô¡¢ÍĞÅÌ¿ÉÔÚ¡¸ÉèÖÃ¡¹ÀïÅäÖÃ",
+    "- Ğ¶ÔØ£ºÏÈ¹Ø±Õ¿ª»ú×ÔÆô£¬ÔÙÉ¾³ı±¾Ä¿Â¼¼´¿É",
     "",
-    "é¡¹ç›®ä¸»é¡µä¸æ–‡æ¡£è§ä»“åº“ READMEã€‚"
+    "ÏîÄ¿Ö÷Ò³ÓëÎÄµµ¼û²Ö¿â README¡£"
 )
-Set-Content -Path (Join-Path $stage 'ä½¿ç”¨è¯´æ˜.txt') -Value $lines -Encoding UTF8
+Set-Content -Path (Join-Path $stage 'Ê¹ÓÃËµÃ÷.txt') -Value $lines -Encoding UTF8
 
 $outDir = Join-Path $root 'target\release\bundle\portable'
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null

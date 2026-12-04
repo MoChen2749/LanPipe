@@ -1,37 +1,37 @@
-ï»¿<#
+<#
 .SYNOPSIS
-    LanPipe ä»“åº“æ¸…ç†è„šæœ¬ï¼šæ¸…ç†æ„å»ºç¼“å­˜ã€ä¸´æ—¶æ®‹ç•™ä¸æ‰“åŒ…äº§ç‰©ã€‚
+    LanPipe ²Ö¿âÇåÀí½Å±¾£ºÇåÀí¹¹½¨»º´æ¡¢ÁÙÊ±²ĞÁôÓë´ò°ü²úÎï¡£
 
 .DESCRIPTION
-    é»˜è®¤åªæ¸…ç†è½»é‡æ„å»ºç¼“å­˜ï¼ˆVite ç¼“å­˜ã€tools\__pycache__ã€gen\schemasï¼‰ï¼Œ
-    ä¸åŠ¨ target\ ç­‰éœ€è¦é•¿æ—¶é—´é‡å»ºçš„ç›®å½•ï¼›ä¸åˆ é™¤æºç ã€.gitã€.keysã€é”æ–‡ä»¶ï¼Œ
-    ä¹Ÿä¸åˆ é™¤ artifacts\ ç›®å½•æœ¬èº«ã€‚
+    Ä¬ÈÏÖ»ÇåÀíÇáÁ¿¹¹½¨»º´æ£¨Vite »º´æ¡¢tools\__pycache__¡¢gen\schemas£©£¬
+    ²»¶¯ target\ µÈĞèÒª³¤Ê±¼äÖØ½¨µÄÄ¿Â¼£»²»É¾³ıÔ´Âë¡¢.git¡¢.keys¡¢ËøÎÄ¼ş£¬
+    Ò²²»É¾³ı artifacts\ Ä¿Â¼±¾Éí¡£
 
-    æ¨¡å¼ï¼ˆå¯ç»„åˆï¼‰ï¼š
-      ï¼ˆé»˜è®¤ï¼‰         æ¸…ç†è½»é‡æ„å»ºç¼“å­˜ï¼šnode_modules\.viteã€.vite-tempã€
-                       tools\__pycache__ã€apps\desktop\src-tauri\gen\schemas
-      -All             æ¸…ç†å…¨éƒ¨æ„å»ºç¼“å­˜ï¼šåœ¨è½»é‡ç¼“å­˜ä¹‹å¤–ï¼Œå†åˆ  target\ã€
-                       target-linux\ã€dist\ã€dist-linux\ã€dist-bin\ ä»¥åŠ
-                       Tauri/Android æ„å»ºçŠ¶æ€ï¼›ä¼šåˆ ä¾èµ–ç¼–è¯‘ç¼“å­˜ï¼Œæ‰§è¡Œå‰è¯·ç¡®è®¤
-                       æ²¡æœ‰ cargo / rustc / tauri æ„å»ºæ­£åœ¨è¿›è¡Œ
-      -Stale           æ¸…ç†ä¸´æ—¶æ®‹ç•™ï¼šæ ¹ç›®å½• *.logã€*.idsigï¼›ä»“åº“å†…æœªè¢« git è·Ÿè¸ªçš„
-                       *.bak / *.origï¼›docs ä¸‹ä¸´æ—¶å›¾ï¼ˆ_*.pngï¼‰ä¸ docs\tmp\ï¼›
-                       ä»¥åŠæ ¹ç›®å½•åç§°ä¸ºç©ºç™½/æ ¼å¼å­—ç¬¦çš„â€œç©ºæ ‡é¢˜ç›®å½•â€
-      -Artifacts       æ¸…ç©º artifacts\ ä¸‹çš„æ‰“åŒ…äº§ç‰©ï¼ˆä¿ç•™ artifacts\ ç›®å½•æœ¬èº«ï¼‰
-      -DryRun          åªæ‰“å°è®¡åˆ’ï¼Œä¸å®é™…åˆ é™¤
+    Ä£Ê½£¨¿É×éºÏ£©£º
+      £¨Ä¬ÈÏ£©         ÇåÀíÇáÁ¿¹¹½¨»º´æ£ºnode_modules\.vite¡¢.vite-temp¡¢
+                       tools\__pycache__¡¢apps\desktop\src-tauri\gen\schemas
+      -All             ÇåÀíÈ«²¿¹¹½¨»º´æ£ºÔÚÇáÁ¿»º´æÖ®Íâ£¬ÔÙÉ¾ target\¡¢
+                       target-linux\¡¢dist\¡¢dist-linux\¡¢dist-bin\ ÒÔ¼°
+                       Tauri/Android ¹¹½¨×´Ì¬£»»áÉ¾ÒÀÀµ±àÒë»º´æ£¬Ö´ĞĞÇ°ÇëÈ·ÈÏ
+                       Ã»ÓĞ cargo / rustc / tauri ¹¹½¨ÕıÔÚ½øĞĞ
+      -Stale           ÇåÀíÁÙÊ±²ĞÁô£º¸ùÄ¿Â¼ *.log¡¢*.idsig£»²Ö¿âÄÚÎ´±» git ¸ú×ÙµÄ
+                       *.bak / *.orig£»docs ÏÂÁÙÊ±Í¼£¨_*.png£©Óë docs\tmp\£»
+                       ÒÔ¼°¸ùÄ¿Â¼Ãû³ÆÎª¿Õ°×/¸ñÊ½×Ö·ûµÄ¡°¿Õ±êÌâÄ¿Â¼¡±
+      -Artifacts       Çå¿Õ artifacts\ ÏÂµÄ´ò°ü²úÎï£¨±£Áô artifacts\ Ä¿Â¼±¾Éí£©
+      -DryRun          Ö»´òÓ¡¼Æ»®£¬²»Êµ¼ÊÉ¾³ı
 
 .PARAMETER DryRun
-    ä»…æ¼”ç»ƒï¼šåˆ—å‡ºå°†è¦åˆ é™¤çš„è·¯å¾„ä¸å¤§å°ï¼Œä¸åšä»»ä½•åˆ é™¤ã€‚
+    ½öÑİÁ·£ºÁĞ³ö½«ÒªÉ¾³ıµÄÂ·¾¶Óë´óĞ¡£¬²»×öÈÎºÎÉ¾³ı¡£
 
 .PARAMETER All
-    æ¸…ç†å…¨éƒ¨æ„å»ºç¼“å­˜ï¼ˆå« target\ ç­‰å¤§ç›®å½•ï¼‰ã€‚é»˜è®¤æ¨¡å¼åªæ¸…è½»é‡ç¼“å­˜ã€‚
-    æ³¨æ„ï¼štarget\ ç­‰å¤§ç›®å½•çš„åˆ é™¤åªåœ¨æ˜¾å¼æŒ‡å®š -All ä¸”é -DryRun æ—¶æ‰ä¼šçœŸæ­£æ‰§è¡Œã€‚
+    ÇåÀíÈ«²¿¹¹½¨»º´æ£¨º¬ target\ µÈ´óÄ¿Â¼£©¡£Ä¬ÈÏÄ£Ê½Ö»ÇåÇáÁ¿»º´æ¡£
+    ×¢Òâ£ºtarget\ µÈ´óÄ¿Â¼µÄÉ¾³ıÖ»ÔÚÏÔÊ½Ö¸¶¨ -All ÇÒ·Ç -DryRun Ê±²Å»áÕæÕıÖ´ĞĞ¡£
 
 .PARAMETER Artifacts
-    æ¸…ç©º artifacts\ ç›®å½•å†…å®¹ï¼ˆå®‰è£…åŒ…ã€ç­¾åã€latest.json ç­‰ï¼‰ï¼Œä¿ç•™ç›®å½•æœ¬èº«ã€‚
+    Çå¿Õ artifacts\ Ä¿Â¼ÄÚÈİ£¨°²×°°ü¡¢Ç©Ãû¡¢latest.json µÈ£©£¬±£ÁôÄ¿Â¼±¾Éí¡£
 
 .PARAMETER Stale
-    æ¸…ç†ä¸´æ—¶/æ®‹ç•™æ–‡ä»¶ï¼ˆæ ¹ç›®å½•æ—¥å¿—ã€å¤‡ä»½ã€ä¸´æ—¶æˆªå›¾ã€ç©ºæ ‡é¢˜ç›®å½•ï¼‰ã€‚
+    ÇåÀíÁÙÊ±/²ĞÁôÎÄ¼ş£¨¸ùÄ¿Â¼ÈÕÖ¾¡¢±¸·İ¡¢ÁÙÊ±½ØÍ¼¡¢¿Õ±êÌâÄ¿Â¼£©¡£
 
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File tools\clean.ps1 -DryRun
@@ -46,10 +46,10 @@
     powershell -ExecutionPolicy Bypass -File tools\clean.ps1 -All -Artifacts
 
 .NOTES
-    æœ¬æ–‡ä»¶å¿…é¡»ä¿å­˜ä¸º UTF-8 å¸¦ BOMï¼Œå¦åˆ™ Windows PowerShell 5.1 ä¼šæŠŠä¸­æ–‡æŒ‰ ANSI è§£æã€‚
-    æœ¬è„šæœ¬ç»ä¸åˆ é™¤ï¼š.gitã€æºç æ–‡ä»¶ã€Cargo.lock / package-lock.json ç­‰é”æ–‡ä»¶ã€
-    .keys\ã€artifacts\ ç›®å½•æœ¬èº«ã€‚
-    åˆ é™¤ target\ å‰è¯·ç¡®è®¤æ²¡æœ‰ cargo / rustc / tauri æ„å»ºæ­£åœ¨è¿›è¡Œã€‚
+    ±¾ÎÄ¼ş±ØĞë±£´æÎª UTF-8 ´ø BOM£¬·ñÔò Windows PowerShell 5.1 »á°ÑÖĞÎÄ°´ ANSI ½âÎö¡£
+    ±¾½Å±¾¾ø²»É¾³ı£º.git¡¢Ô´ÂëÎÄ¼ş¡¢Cargo.lock / package-lock.json µÈËøÎÄ¼ş¡¢
+    .keys\¡¢artifacts\ Ä¿Â¼±¾Éí¡£
+    É¾³ı target\ Ç°ÇëÈ·ÈÏÃ»ÓĞ cargo / rustc / tauri ¹¹½¨ÕıÔÚ½øĞĞ¡£
 #>
 [CmdletBinding()]
 param(
@@ -61,7 +61,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# ---- åŸºç¡€ç¯å¢ƒ ----
+# ---- »ù´¡»·¾³ ----
 $ScriptDir = $PSScriptRoot
 if ([string]::IsNullOrWhiteSpace($ScriptDir)) {
     $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -69,10 +69,10 @@ if ([string]::IsNullOrWhiteSpace($ScriptDir)) {
 $RepoRoot = (Split-Path -Parent $ScriptDir).TrimEnd('\')
 $GitDir = Join-Path $RepoRoot '.git'
 if (-not (Test-Path -LiteralPath $GitDir)) {
-    throw "æœªæ‰¾åˆ°ä»“åº“æ ¹ç›®å½•ï¼š$RepoRoot ä¸‹ç¼ºå°‘ .git"
+    throw "Î´ÕÒµ½²Ö¿â¸ùÄ¿Â¼£º$RepoRoot ÏÂÈ±ÉÙ .git"
 }
 
-# æœªæŒ‡å®šä»»ä½•æ¨¡å¼æ—¶æŒ‰é»˜è®¤ï¼ˆè½»é‡æ„å»ºç¼“å­˜ï¼‰å¤„ç†
+# Î´Ö¸¶¨ÈÎºÎÄ£Ê½Ê±°´Ä¬ÈÏ£¨ÇáÁ¿¹¹½¨»º´æ£©´¦Àí
 $DoCache = $All -or (-not ($All -or $Artifacts -or $Stale))
 
 $script:TotalBytes = 0
@@ -113,10 +113,10 @@ function Get-SizeBytes {
 function Resolve-UnderRepo {
     param([string]$Path)
     $full = [System.IO.Path]::GetFullPath($Path)
-    if ($full -eq $RepoRoot) { throw "æ‹’ç»åˆ é™¤ä»“åº“æ ¹ç›®å½•æœ¬èº«ï¼š$full" }
+    if ($full -eq $RepoRoot) { throw "¾Ü¾øÉ¾³ı²Ö¿â¸ùÄ¿Â¼±¾Éí£º$full" }
     $prefix = $RepoRoot + '\'
     if (-not $full.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) {
-        throw "è·¯å¾„è¶Šç•Œï¼ˆä¸åœ¨ä»“åº“å†…ï¼‰ï¼š$full"
+        throw "Â·¾¶Ô½½ç£¨²»ÔÚ²Ö¿âÄÚ£©£º$full"
     }
     return $full
 }
@@ -138,9 +138,9 @@ function Invoke-Deletion {
         [string]$Path,
         [string]$Label
     )
-    # ä»…æ¥å—å·²ç¡®è®¤çš„ç›®æ ‡è·¯å¾„ï¼›è°ƒç”¨æ–¹è´Ÿè´£ç™½åå•/æ¨¡å¼æ ¡éªŒ
+    # ½ö½ÓÊÜÒÑÈ·ÈÏµÄÄ¿±êÂ·¾¶£»µ÷ÓÃ·½¸ºÔğ°×Ãûµ¥/Ä£Ê½Ğ£Ñé
     $full = Resolve-UnderRepo $Path
-    if (Test-IsProtectedPath $full) { throw "æ‹’ç»åˆ é™¤å—ä¿æŠ¤è·¯å¾„ï¼š$full" }
+    if (Test-IsProtectedPath $full) { throw "¾Ü¾øÉ¾³ıÊÜ±£»¤Â·¾¶£º$full" }
     if (-not (Test-Path -LiteralPath $full)) { return }
 
     $size = Get-SizeBytes $full
@@ -150,15 +150,15 @@ function Invoke-Deletion {
     $script:TotalItems += 1
 
     if ($DryRun) {
-        Write-Host ("  [è®¡åˆ’] {0}  ({1}) - {2}" -f $rel, $Label, $sizeText) -ForegroundColor DarkGray
+        Write-Host ("  [¼Æ»®] {0}  ({1}) - {2}" -f $rel, $Label, $sizeText) -ForegroundColor DarkGray
         return
     }
 
     try {
         Remove-Item -LiteralPath $full -Recurse -Force -ErrorAction Stop
-        Write-Host ("  [åˆ é™¤] {0}  ({1}) - {2}" -f $rel, $Label, $sizeText) -ForegroundColor Green
+        Write-Host ("  [É¾³ı] {0}  ({1}) - {2}" -f $rel, $Label, $sizeText) -ForegroundColor Green
     } catch {
-        Write-Host ("  [å¤±è´¥] {0} - {1}" -f $rel, $_.Exception.Message) -ForegroundColor Red
+        Write-Host ("  [Ê§°Ü] {0} - {1}" -f $rel, $_.Exception.Message) -ForegroundColor Red
         throw
     }
 }
@@ -204,14 +204,14 @@ function Find-Items {
 }
 
 function Get-CacheDirs {
-    # è½»é‡ç¼“å­˜ï¼šéšæ—¶å¯é‡å»ºã€ä¸æ‰“æ–­æ„å»º
+    # ÇáÁ¿»º´æ£ºËæÊ±¿ÉÖØ½¨¡¢²»´ò¶Ï¹¹½¨
     $lightDirs = @(
         'apps\desktop\src-tauri\gen\schemas',
         'node_modules\.vite',
         'node_modules\.vite-temp',
         'tools\__pycache__'
     )
-    # å¤§å‹æ„å»ºç›®å½•ï¼šåªåœ¨æ˜¾å¼ -All æ—¶æ¸…ç†
+    # ´óĞÍ¹¹½¨Ä¿Â¼£ºÖ»ÔÚÏÔÊ½ -All Ê±ÇåÀí
     $heavyDirs = @(
         'target',
         'target-linux',
@@ -231,11 +231,11 @@ function Get-CacheDirs {
 }
 
 function Invoke-CacheCleanup {
-    Write-Header 'æ„å»ºç¼“å­˜'
+    Write-Header '¹¹½¨»º´æ'
     if (-not $All) {
-        Write-Host '  æ¨¡å¼ï¼šè½»é‡ç¼“å­˜ï¼ˆä¸åˆ é™¤ target\ ç­‰å¤§å‹æ„å»ºç›®å½•ï¼›éœ€è¦æ—¶åŠ  -Allï¼‰' -ForegroundColor DarkGray
+        Write-Host '  Ä£Ê½£ºÇáÁ¿»º´æ£¨²»É¾³ı target\ µÈ´óĞÍ¹¹½¨Ä¿Â¼£»ĞèÒªÊ±¼Ó -All£©' -ForegroundColor DarkGray
     } else {
-        Write-Host '  æ¨¡å¼ï¼šå…¨éƒ¨æ„å»ºç¼“å­˜ï¼ˆ-Allï¼›å« target\ ç­‰å¤§ç›®å½•ï¼‰' -ForegroundColor DarkGray
+        Write-Host '  Ä£Ê½£ºÈ«²¿¹¹½¨»º´æ£¨-All£»º¬ target\ µÈ´óÄ¿Â¼£©' -ForegroundColor DarkGray
     }
     $cacheDirs = Get-CacheDirs
     $found = $false
@@ -243,10 +243,10 @@ function Invoke-CacheCleanup {
         $full = Join-Path $RepoRoot $rel
         if (-not (Test-Path -LiteralPath $full)) { continue }
         $found = $true
-        Invoke-Deletion -Path $full -Label 'æ„å»ºç¼“å­˜'
+        Invoke-Deletion -Path $full -Label '¹¹½¨»º´æ'
     }
     if (-not $found) {
-        Write-Host '  ï¼ˆæ²¡æœ‰éœ€è¦æ¸…ç†çš„æ„å»ºç¼“å­˜ç›®å½•ï¼‰' -ForegroundColor DarkGray
+        Write-Host '  £¨Ã»ÓĞĞèÒªÇåÀíµÄ¹¹½¨»º´æÄ¿Â¼£©' -ForegroundColor DarkGray
     }
     if (-not $All) {
         $heavyExisting = @()
@@ -255,112 +255,112 @@ function Invoke-CacheCleanup {
             if (Test-Path -LiteralPath (Join-Path $RepoRoot $rel)) { $heavyExisting += $rel }
         }
         if ($heavyExisting.Count -gt 0) {
-            Write-Host ("  æç¤ºï¼šæ£€æµ‹åˆ° {0} ä¸ªå¤§å‹æ„å»ºç›®å½•ï¼ˆ{1}ï¼‰ï¼Œæœ¬æ¨¡å¼ä¸åˆ é™¤ï¼›å¦‚éœ€æ¸…ç†è¯·æ˜¾å¼åŠ  -Allã€‚" -f
-                $heavyExisting.Count, ($heavyExisting -join 'ã€')) -ForegroundColor Yellow
+            Write-Host ("  ÌáÊ¾£º¼ì²âµ½ {0} ¸ö´óĞÍ¹¹½¨Ä¿Â¼£¨{1}£©£¬±¾Ä£Ê½²»É¾³ı£»ÈçĞèÇåÀíÇëÏÔÊ½¼Ó -All¡£" -f
+                $heavyExisting.Count, ($heavyExisting -join '¡¢')) -ForegroundColor Yellow
         }
     }
 }
 
 function Invoke-StaleCleanup {
-    Write-Header 'ä¸´æ—¶ / æ®‹ç•™æ–‡ä»¶ï¼ˆ-Staleï¼‰'
+    Write-Header 'ÁÙÊ± / ²ĞÁôÎÄ¼ş£¨-Stale£©'
 
-    # 1) æ ¹ç›®å½•æ—¥å¿—ä¸å®‰è£…åŒ…ç­¾åæ®‹ç•™
+    # 1) ¸ùÄ¿Â¼ÈÕÖ¾Óë°²×°°üÇ©Ãû²ĞÁô
     $rootFiles = @(Get-ChildItem -LiteralPath $RepoRoot -File -Force -ErrorAction SilentlyContinue)
     foreach ($file in $rootFiles) {
         if (-not ($file.Name -like '*.log' -or $file.Name -like '*.idsig')) { continue }
         if (Test-GitTracked $file.FullName) {
-            Write-Host ("  [è·³è¿‡] {0}ï¼ˆå·²è¢« git è·Ÿè¸ªï¼‰" -f $file.Name) -ForegroundColor Yellow
+            Write-Host ("  [Ìø¹ı] {0}£¨ÒÑ±» git ¸ú×Ù£©" -f $file.Name) -ForegroundColor Yellow
             $script:SkipItems += 1
             continue
         }
-        Invoke-Deletion -Path $file.FullName -Label 'æ ¹ç›®å½•æ—¥å¿—'
+        Invoke-Deletion -Path $file.FullName -Label '¸ùÄ¿Â¼ÈÕÖ¾'
     }
 
-    # 2) æœªè¢«è·Ÿè¸ªçš„æºç /å·¥ç¨‹å¤‡ä»½ï¼ˆ*.bak / *.origï¼‰
+    # 2) Î´±»¸ú×ÙµÄÔ´Âë/¹¤³Ì±¸·İ£¨*.bak / *.orig£©
     $excludeDirs = @('.git', '.keys', 'node_modules', 'target', 'target-linux',
         'dist', 'dist-bin', 'dist-linux', 'artifacts')
     $backups = Find-Items -Root $RepoRoot -Patterns @('*.bak', '*.orig') -ExcludeDirNames $excludeDirs
     foreach ($file in $backups) {
         if (Test-GitTracked $file.FullName) {
-            Write-Host ("  [è·³è¿‡] {0}ï¼ˆå·²è¢« git è·Ÿè¸ªï¼‰" -f (Get-RelativePath $file.FullName)) -ForegroundColor Yellow
+            Write-Host ("  [Ìø¹ı] {0}£¨ÒÑ±» git ¸ú×Ù£©" -f (Get-RelativePath $file.FullName)) -ForegroundColor Yellow
             $script:SkipItems += 1
             continue
         }
-        Invoke-Deletion -Path $file.FullName -Label 'æºç å¤‡ä»½'
+        Invoke-Deletion -Path $file.FullName -Label 'Ô´Âë±¸·İ'
     }
 
-    # 3) docs ä¸‹ä¸´æ—¶å›¾ä¸ docs\tmp
+    # 3) docs ÏÂÁÙÊ±Í¼Óë docs\tmp
     $docsTmp = Join-Path $RepoRoot 'docs\tmp'
     if (Test-Path -LiteralPath $docsTmp) {
-        Invoke-Deletion -Path $docsTmp -Label 'æ–‡æ¡£ä¸´æ—¶ç›®å½•'
+        Invoke-Deletion -Path $docsTmp -Label 'ÎÄµµÁÙÊ±Ä¿Â¼'
     }
     $docsRoot = Join-Path $RepoRoot 'docs'
     if (Test-Path -LiteralPath $docsRoot) {
         $tmpImages = Find-Items -Root $docsRoot -Patterns @('_*.png') -ExcludeDirNames @('.git')
         foreach ($file in $tmpImages) {
             if (Test-GitTracked $file.FullName) {
-                Write-Host ("  [è·³è¿‡] {0}ï¼ˆå·²è¢« git è·Ÿè¸ªï¼‰" -f (Get-RelativePath $file.FullName)) -ForegroundColor Yellow
+                Write-Host ("  [Ìø¹ı] {0}£¨ÒÑ±» git ¸ú×Ù£©" -f (Get-RelativePath $file.FullName)) -ForegroundColor Yellow
                 $script:SkipItems += 1
                 continue
             }
-            Invoke-Deletion -Path $file.FullName -Label 'æ–‡æ¡£ä¸´æ—¶å›¾'
+            Invoke-Deletion -Path $file.FullName -Label 'ÎÄµµÁÙÊ±Í¼'
         }
     }
 
-    # 4) æ ¹ç›®å½•â€œç©ºæ ‡é¢˜ç›®å½•â€ï¼ˆåç§°åªç”±ç©ºç™½/æ ¼å¼/ç§æœ‰åŒº/ç»„åˆå­—ç¬¦ç»„æˆï¼Œå¦‚ U+F00Dï¼‰
+    # 4) ¸ùÄ¿Â¼¡°¿Õ±êÌâÄ¿Â¼¡±£¨Ãû³ÆÖ»ÓÉ¿Õ°×/¸ñÊ½/Ë½ÓĞÇø/×éºÏ×Ö·û×é³É£¬Èç U+F00D£©
     $rootDirs = @(Get-ChildItem -LiteralPath $RepoRoot -Directory -Force -ErrorAction SilentlyContinue)
     foreach ($dir in $rootDirs) {
         if ($dir.Name -match '^[\s\p{Cf}\p{Zs}\p{Co}\p{Cc}\p{Mn}]+$') {
-            Invoke-Deletion -Path $dir.FullName -Label 'ç©ºæ ‡é¢˜ç›®å½•'
+            Invoke-Deletion -Path $dir.FullName -Label '¿Õ±êÌâÄ¿Â¼'
         }
     }
 }
 
 function Invoke-ArtifactsCleanup {
-    Write-Header 'æ‰“åŒ…äº§ç‰©ï¼ˆ-Artifactsï¼‰'
+    Write-Header '´ò°ü²úÎï£¨-Artifacts£©'
     $artDir = Join-Path $RepoRoot 'artifacts'
     if (-not (Test-Path -LiteralPath $artDir)) {
-        Write-Host '  ï¼ˆartifacts\ ä¸å­˜åœ¨ï¼Œæ— éœ€æ¸…ç†ï¼‰' -ForegroundColor DarkGray
+        Write-Host '  £¨artifacts\ ²»´æÔÚ£¬ÎŞĞèÇåÀí£©' -ForegroundColor DarkGray
         return
     }
     $children = @(Get-ChildItem -LiteralPath $artDir -Force -ErrorAction SilentlyContinue)
     if ($children.Count -eq 0) {
-        Write-Host '  ï¼ˆartifacts\ ä¸ºç©ºï¼‰' -ForegroundColor DarkGray
+        Write-Host '  £¨artifacts\ Îª¿Õ£©' -ForegroundColor DarkGray
         return
     }
     foreach ($child in $children) {
-        Invoke-Deletion -Path $child.FullName -Label 'æ‰“åŒ…äº§ç‰©'
+        Invoke-Deletion -Path $child.FullName -Label '´ò°ü²úÎï'
     }
 }
 
-# ---- ä¸»æµç¨‹ ----
+# ---- Ö÷Á÷³Ì ----
 Write-Host ''
-Write-Host 'LanPipe ä»“åº“æ¸…ç†' -ForegroundColor Cyan
-Write-Host ("  ä»“åº“ï¼š{0}" -f $RepoRoot)
+Write-Host 'LanPipe ²Ö¿âÇåÀí' -ForegroundColor Cyan
+Write-Host ("  ²Ö¿â£º{0}" -f $RepoRoot)
 $modeText = @()
 if ($DoCache) {
-    if ($All) { $modeText += 'å…¨éƒ¨æ„å»ºç¼“å­˜ï¼ˆ-Allï¼‰' } else { $modeText += 'è½»é‡æ„å»ºç¼“å­˜' }
+    if ($All) { $modeText += 'È«²¿¹¹½¨»º´æ£¨-All£©' } else { $modeText += 'ÇáÁ¿¹¹½¨»º´æ' }
 }
-if ($Stale) { $modeText += 'ä¸´æ—¶æ®‹ç•™' }
-if ($Artifacts) { $modeText += 'æ‰“åŒ…äº§ç‰©' }
+if ($Stale) { $modeText += 'ÁÙÊ±²ĞÁô' }
+if ($Artifacts) { $modeText += '´ò°ü²úÎï' }
 $dryText = ''
-if ($DryRun) { $dryText = 'ï¼ˆDryRunï¼šåªæ¼”ç»ƒä¸åˆ é™¤ï¼‰' }
-Write-Host ("  æ¨¡å¼ï¼š{0}{1}" -f ($modeText -join ' + '), $dryText)
-Write-Host '  å®‰å…¨çº¦æŸï¼šä¸åˆ é™¤ .gitã€æºç ã€é”æ–‡ä»¶ã€.keys\ã€artifacts\ ç›®å½•æœ¬èº«ã€‚'
+if ($DryRun) { $dryText = '£¨DryRun£ºÖ»ÑİÁ·²»É¾³ı£©' }
+Write-Host ("  Ä£Ê½£º{0}{1}" -f ($modeText -join ' + '), $dryText)
+Write-Host '  °²È«Ô¼Êø£º²»É¾³ı .git¡¢Ô´Âë¡¢ËøÎÄ¼ş¡¢.keys\¡¢artifacts\ Ä¿Â¼±¾Éí¡£'
 
 if ($DoCache) { Invoke-CacheCleanup }
 if ($Stale) { Invoke-StaleCleanup }
 if ($Artifacts) { Invoke-ArtifactsCleanup }
 
-Write-Header 'æ±‡æ€»'
+Write-Header '»ã×Ü'
 $sizeTotal = Format-Size $script:TotalBytes
 if ($DryRun) {
-    Write-Host ("  è®¡åˆ’åˆ é™¤ {0} é¡¹ï¼Œåˆè®¡ {1}" -f $script:TotalItems, $sizeTotal) -ForegroundColor Yellow
-    Write-Host '  DryRun æ¨¡å¼ï¼šæœªåˆ é™¤ä»»ä½•æ–‡ä»¶ã€‚' -ForegroundColor Yellow
+    Write-Host ("  ¼Æ»®É¾³ı {0} Ïî£¬ºÏ¼Æ {1}" -f $script:TotalItems, $sizeTotal) -ForegroundColor Yellow
+    Write-Host '  DryRun Ä£Ê½£ºÎ´É¾³ıÈÎºÎÎÄ¼ş¡£' -ForegroundColor Yellow
 } else {
-    Write-Host ("  å·²åˆ é™¤ {0} é¡¹ï¼Œåˆè®¡ {1}" -f $script:TotalItems, $sizeTotal) -ForegroundColor Green
+    Write-Host ("  ÒÑÉ¾³ı {0} Ïî£¬ºÏ¼Æ {1}" -f $script:TotalItems, $sizeTotal) -ForegroundColor Green
 }
 if ($script:SkipItems -gt 0) {
-    Write-Host ("  è·³è¿‡ {0} é¡¹ï¼ˆè¢« git è·Ÿè¸ªï¼Œæœªè‡ªåŠ¨åˆ é™¤ï¼‰" -f $script:SkipItems) -ForegroundColor Yellow
+    Write-Host ("  Ìø¹ı {0} Ïî£¨±» git ¸ú×Ù£¬Î´×Ô¶¯É¾³ı£©" -f $script:SkipItems) -ForegroundColor Yellow
 }
 Write-Host ''

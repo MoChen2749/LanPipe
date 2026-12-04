@@ -1,26 +1,68 @@
 @echo off
-chcp 65001 >nul 2>nul
 setlocal EnableExtensions
+chcp 936 >nul 2>&1
+pushd "%~dp0"
+title LanPipe 一键构建工具
+set "PS_EXE=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
+if not exist "%PS_EXE%" set "PS_EXE=powershell"
 
-rem LanPipe build entry point (thin wrapper).
-rem All logic lives in tools\package.ps1. Run "build.bat" without arguments for help.
+if not "%~1"=="" goto dispatch
 
-set "REPO_ROOT=%~dp0"
-set "PACKAGE_PS1=%REPO_ROOT%tools\package.ps1"
-
-if not exist "%PACKAGE_PS1%" (
-    echo [ERROR] tools\package.ps1 not found:
-    echo         %PACKAGE_PS1%
-    exit /b 1
+:menu
+set "CMD="
+cls
+echo ============================================================
+echo   LanPipe 一键构建工具
+echo   仓库：%~dp0
+echo ============================================================
+echo.
+echo   1. clean            清理构建缓存并清空 artifacts 旧产物
+echo   2. windows          构建 Windows 独立 exe
+echo   3. linux            构建 Linux 静态 CLI + 桌面二进制
+echo   4. android-debug    构建 Android debug APK
+echo   5. android-release  构建 Android release APK
+echo   6. msi              构建 MSI 安装包（含签名与 latest.json）
+echo   7. all              依次构建全部产物
+echo   0. 退出
+echo.
+set /p "CHOICE=请输入编号并回车："
+if not defined CHOICE goto quit
+if "%CHOICE%"=="0" goto quit
+if "%CHOICE%"=="1" set "CMD=clean"
+if "%CHOICE%"=="2" set "CMD=windows"
+if "%CHOICE%"=="3" set "CMD=linux"
+if "%CHOICE%"=="4" set "CMD=android-debug"
+if "%CHOICE%"=="5" set "CMD=android-release"
+if "%CHOICE%"=="6" set "CMD=msi"
+if "%CHOICE%"=="7" set "CMD=all"
+if not defined CMD (
+  echo.
+  echo 无效编号：%CHOICE%
+  echo.
+  pause
+  goto menu
 )
+echo.
+call :run %CMD%
+set "RC=%ERRORLEVEL%"
+echo.
+if "%RC%"=="0" (echo 完成：%CMD%) else (echo 失败：%CMD% 退出码 %RC%)
+echo.
+pause
+exit /b %RC%
 
-where powershell.exe >nul 2>nul
-if errorlevel 1 (
-    echo [ERROR] Windows PowerShell not found in PATH.
-    exit /b 1
+:dispatch
+call :run %*
+exit /b %ERRORLEVEL%
+
+:run
+if not exist "tools\package.ps1" (
+  echo 找不到 tools\package.ps1，请在仓库根目录运行。
+  exit /b 1
 )
+"%PS_EXE%" -NoProfile -ExecutionPolicy Bypass -File "tools\package.ps1" %*
+exit /b %ERRORLEVEL%
 
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%PACKAGE_PS1%" %*
-set "EXIT_CODE=%ERRORLEVEL%"
-
-endlocal & exit /b %EXIT_CODE%
+:quit
+popd
+exit /b 0

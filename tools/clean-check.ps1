@@ -1,23 +1,23 @@
-ï»¿<#
+<#
 .SYNOPSIS
-    LanPipe æäº¤å‰æ¸…ç†æ£€æŸ¥ï¼šå‘ç°æœªè¢« .gitignore è¦†ç›–çš„ä¸´æ—¶/ç¼“å­˜æ–‡ä»¶æ—¶åˆ—å‡ºå¹¶éé›¶é€€å‡ºã€‚
+    LanPipe Ìá½»Ç°ÇåÀí¼ì²é£º·¢ÏÖÎ´±» .gitignore ¸²¸ÇµÄÁÙÊ±/»º´æÎÄ¼şÊ±ÁĞ³ö²¢·ÇÁãÍË³ö¡£
 
 .DESCRIPTION
-    æ£€æŸ¥é¡¹ï¼š
-      1) æœªè¢« .gitignore å¿½ç•¥çš„æœªè·Ÿè¸ªæ–‡ä»¶ä¸­çš„æ—¥å¿—/å¤‡ä»½/ä¸´æ—¶æˆªå›¾/æ„å»ºç¼“å­˜ï¼›
-      2) å·²å­˜åœ¨ä½†æœªè¢« .gitignore è¦†ç›–çš„å·²çŸ¥ç¼“å­˜ç›®å½•ï¼ˆtarget\ã€node_modules\ ç­‰ï¼‰ï¼›
-      3) è¢« git è·Ÿè¸ªçš„æ—¥å¿—/å¤‡ä»½/ä¸´æ—¶å›¾æ–‡ä»¶ï¼ˆæœ¬åº”åˆ é™¤å¹¶åŠ å…¥ .gitignoreï¼‰ã€‚
-    å¦å¤–ä¼šä»¥ã€Œæç¤ºã€å½¢å¼åˆ—å‡ºå·²å¿½ç•¥ä½†å¯æ¸…ç†çš„æ®‹ç•™ï¼ˆæ ¹ç›®å½• *.logã€artifacts\ äº§ç‰©ï¼‰ï¼Œ
-    æç¤ºä¸å½±å“é€€å‡ºç ï¼Œå¯ç”¨ tools\clean.ps1 æ¸…ç†ã€‚
+    ¼ì²éÏî£º
+      1) Î´±» .gitignore ºöÂÔµÄÎ´¸ú×ÙÎÄ¼şÖĞµÄÈÕÖ¾/±¸·İ/ÁÙÊ±½ØÍ¼/¹¹½¨»º´æ£»
+      2) ÒÑ´æÔÚµ«Î´±» .gitignore ¸²¸ÇµÄÒÑÖª»º´æÄ¿Â¼£¨target\¡¢node_modules\ µÈ£©£»
+      3) ±» git ¸ú×ÙµÄÈÕÖ¾/±¸·İ/ÁÙÊ±Í¼ÎÄ¼ş£¨±¾Ó¦É¾³ı²¢¼ÓÈë .gitignore£©¡£
+    ÁíÍâ»áÒÔ¡¸ÌáÊ¾¡¹ĞÎÊ½ÁĞ³öÒÑºöÂÔµ«¿ÉÇåÀíµÄ²ĞÁô£¨¸ùÄ¿Â¼ *.log¡¢artifacts\ ²úÎï£©£¬
+    ÌáÊ¾²»Ó°ÏìÍË³öÂë£¬¿ÉÓÃ tools\clean.ps1 ÇåÀí¡£
 
-    é€€å‡ºç ï¼š0 = é€šè¿‡ï¼›1 = å‘ç°é—®é¢˜ï¼ˆæäº¤å‰åº”å…ˆå¤„ç†ï¼‰ã€‚
+    ÍË³öÂë£º0 = Í¨¹ı£»1 = ·¢ÏÖÎÊÌâ£¨Ìá½»Ç°Ó¦ÏÈ´¦Àí£©¡£
 
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File tools\clean-check.ps1
 
 .NOTES
-    æœ¬æ–‡ä»¶å¿…é¡»ä¿å­˜ä¸º UTF-8 å¸¦ BOMï¼Œå¦åˆ™ Windows PowerShell 5.1 ä¼šæŠŠä¸­æ–‡æŒ‰ ANSI è§£æã€‚
-    å»ºè®®åœ¨ git commit å‰æ‰§è¡Œï¼›ä¹Ÿå¯ä»¥æ¥åˆ° CI çš„ lint æ­¥éª¤ã€‚
+    ±¾ÎÄ¼ş±ØĞë±£´æÎª UTF-8 ´ø BOM£¬·ñÔò Windows PowerShell 5.1 »á°ÑÖĞÎÄ°´ ANSI ½âÎö¡£
+    ½¨ÒéÔÚ git commit Ç°Ö´ĞĞ£»Ò²¿ÉÒÔ½Óµ½ CI µÄ lint ²½Öè¡£
 #>
 [CmdletBinding()]
 param()
@@ -30,7 +30,7 @@ if ([string]::IsNullOrWhiteSpace($ScriptDir)) {
 }
 $RepoRoot = (Split-Path -Parent $ScriptDir).TrimEnd('\')
 if (-not (Test-Path -LiteralPath (Join-Path $RepoRoot '.git'))) {
-    throw "æœªæ‰¾åˆ°ä»“åº“æ ¹ç›®å½•ï¼š$RepoRoot ä¸‹ç¼ºå°‘ .git"
+    throw "Î´ÕÒµ½²Ö¿â¸ùÄ¿Â¼£º$RepoRoot ÏÂÈ±ÉÙ .git"
 }
 
 $problems = New-Object System.Collections.Generic.List[string]
@@ -49,7 +49,7 @@ function Add-Hint {
 $junkNamePattern = '\.(log|bak|orig|tmp|idsig|swp|swo)$'
 $junkDirPattern = '(^|/)(target|target-linux|dist|dist-bin|dist-linux|node_modules|artifacts|__pycache__|\.gradle|\.vite|\.vite-temp)(/|$)'
 
-# 1) æœªè¢«å¿½ç•¥çš„æœªè·Ÿè¸ªæ–‡ä»¶
+# 1) Î´±»ºöÂÔµÄÎ´¸ú×ÙÎÄ¼ş
 $untracked = @(git -C $RepoRoot ls-files --others --exclude-standard)
 foreach ($rel in $untracked) {
     $name = Split-Path -Leaf $rel
@@ -57,11 +57,11 @@ foreach ($rel in $untracked) {
     $isJunkName = ($name -match $junkNamePattern) -or ($name -match '^_.*\.png$')
     $isJunkDir = $pathNorm -match $junkDirPattern
     if ($isJunkName -or $isJunkDir) {
-        Add-Problem ("æœªå¿½ç•¥çš„ä¸´æ—¶æ–‡ä»¶ï¼š{0}" -f $rel)
+        Add-Problem ("Î´ºöÂÔµÄÁÙÊ±ÎÄ¼ş£º{0}" -f $rel)
     }
 }
 
-# 2) å·²å­˜åœ¨ä½†æœªè¢« .gitignore è¦†ç›–çš„å·²çŸ¥ç¼“å­˜ç›®å½•
+# 2) ÒÑ´æÔÚµ«Î´±» .gitignore ¸²¸ÇµÄÒÑÖª»º´æÄ¿Â¼
 $knownDirs = @(
     'target',
     'target-linux',
@@ -87,11 +87,11 @@ foreach ($rel in $knownDirs) {
     if (-not (Test-Path -LiteralPath $full)) { continue }
     $null = git -C $RepoRoot check-ignore -q -- ($rel + '/') 2>$null
     if ($LASTEXITCODE -ne 0) {
-        Add-Problem ("ç¼“å­˜ç›®å½•æœªè¢« .gitignore è¦†ç›–ï¼š{0}\" -f $rel)
+        Add-Problem ("»º´æÄ¿Â¼Î´±» .gitignore ¸²¸Ç£º{0}\" -f $rel)
     }
 }
 
-# 3) è¢«è·Ÿè¸ªçš„æ—¥å¿—/å¤‡ä»½/ä¸´æ—¶å›¾ï¼ˆå·¥ä½œåŒºå·²åˆ é™¤ã€ç­‰å¾…æš‚å­˜çš„ä¸ç®—é—®é¢˜ï¼‰
+# 3) ±»¸ú×ÙµÄÈÕÖ¾/±¸·İ/ÁÙÊ±Í¼£¨¹¤×÷ÇøÒÑÉ¾³ı¡¢µÈ´ıÔİ´æµÄ²»ËãÎÊÌâ£©
 $script:PendingDeletions = 0
 $deleted = @(git -C $RepoRoot ls-files --deleted)
 $deletedSet = New-Object 'System.Collections.Generic.HashSet[string]'
@@ -104,49 +104,49 @@ foreach ($rel in $tracked) {
             $script:PendingDeletions += 1
             continue
         }
-        Add-Problem ("è¢« git è·Ÿè¸ªçš„ä¸´æ—¶/å¤‡ä»½æ–‡ä»¶ï¼š{0}ï¼ˆåº”åˆ é™¤å¹¶åŠ å…¥ .gitignoreï¼‰" -f $rel)
+        Add-Problem ("±» git ¸ú×ÙµÄÁÙÊ±/±¸·İÎÄ¼ş£º{0}£¨Ó¦É¾³ı²¢¼ÓÈë .gitignore£©" -f $rel)
     }
 }
 
-# 4) æç¤ºï¼šå·²å¿½ç•¥ä½†å¯æ¸…ç†çš„æ®‹ç•™
+# 4) ÌáÊ¾£ºÒÑºöÂÔµ«¿ÉÇåÀíµÄ²ĞÁô
 $rootLogs = @(Get-ChildItem -LiteralPath $RepoRoot -File -Force -ErrorAction SilentlyContinue |
     Where-Object { $_.Name -like '*.log' -or $_.Name -like '*.idsig' })
 if ($rootLogs.Count -gt 0) {
-    Add-Hint ("æ ¹ç›®å½•æœ‰ {0} ä¸ª *.log/*.idsig æ®‹ç•™ï¼Œå¯è¿è¡Œ tools\clean.ps1 -Stale æ¸…ç†" -f $rootLogs.Count)
+    Add-Hint ("¸ùÄ¿Â¼ÓĞ {0} ¸ö *.log/*.idsig ²ĞÁô£¬¿ÉÔËĞĞ tools\clean.ps1 -Stale ÇåÀí" -f $rootLogs.Count)
 }
 $artDir = Join-Path $RepoRoot 'artifacts'
 if (Test-Path -LiteralPath $artDir) {
     $artCount = @(Get-ChildItem -LiteralPath $artDir -Force -ErrorAction SilentlyContinue).Count
     if ($artCount -gt 0) {
-        Add-Hint ("artifacts\ ä¸‹æœ‰ {0} é¡¹æ‰“åŒ…äº§ç‰©ï¼ˆå·²è¢«å¿½ç•¥ï¼Œä¸ä¼šæäº¤ï¼‰ï¼Œå¯è¿è¡Œ tools\clean.ps1 -Artifacts æ¸…ç†" -f $artCount)
+        Add-Hint ("artifacts\ ÏÂÓĞ {0} Ïî´ò°ü²úÎï£¨ÒÑ±»ºöÂÔ£¬²»»áÌá½»£©£¬¿ÉÔËĞĞ tools\clean.ps1 -Artifacts ÇåÀí" -f $artCount)
     }
 }
 
 if ($script:PendingDeletions -gt 0) {
-    Add-Hint ("æœ‰ {0} ä¸ªè¢«è·Ÿè¸ªçš„ä¸´æ—¶/å¤‡ä»½æ–‡ä»¶å·²åœ¨å·¥ä½œåŒºåˆ é™¤ï¼Œæäº¤å‰è®°å¾— git add æš‚å­˜åˆ é™¤" -f $script:PendingDeletions)
+    Add-Hint ("ÓĞ {0} ¸ö±»¸ú×ÙµÄÁÙÊ±/±¸·İÎÄ¼şÒÑÔÚ¹¤×÷ÇøÉ¾³ı£¬Ìá½»Ç°¼ÇµÃ git add Ôİ´æÉ¾³ı" -f $script:PendingDeletions)
 }
 
-# ---- è¾“å‡º ----
+# ---- Êä³ö ----
 Write-Host ''
-Write-Host 'LanPipe æäº¤å‰æ¸…ç†æ£€æŸ¥' -ForegroundColor Cyan
-Write-Host ("  ä»“åº“ï¼š{0}" -f $RepoRoot)
+Write-Host 'LanPipe Ìá½»Ç°ÇåÀí¼ì²é' -ForegroundColor Cyan
+Write-Host ("  ²Ö¿â£º{0}" -f $RepoRoot)
 
 if ($hints.Count -gt 0) {
     foreach ($hint in $hints) {
-        Write-Host ("  [æç¤º] {0}" -f $hint) -ForegroundColor Yellow
+        Write-Host ("  [ÌáÊ¾] {0}" -f $hint) -ForegroundColor Yellow
     }
 }
 
 if ($problems.Count -eq 0) {
-    Write-Host '  [é€šè¿‡] æœªå‘ç°æœªè¢«å¿½ç•¥çš„ä¸´æ—¶/ç¼“å­˜æ–‡ä»¶ã€‚' -ForegroundColor Green
+    Write-Host '  [Í¨¹ı] Î´·¢ÏÖÎ´±»ºöÂÔµÄÁÙÊ±/»º´æÎÄ¼ş¡£' -ForegroundColor Green
     Write-Host ''
     exit 0
 }
 
-Write-Host ("  [å¤±è´¥] å‘ç° {0} å¤„é—®é¢˜ï¼š" -f $problems.Count) -ForegroundColor Red
+Write-Host ("  [Ê§°Ü] ·¢ÏÖ {0} ´¦ÎÊÌâ£º" -f $problems.Count) -ForegroundColor Red
 foreach ($problem in $problems) {
     Write-Host ("    - {0}" -f $problem) -ForegroundColor Red
 }
-Write-Host '  å¤„ç†å»ºè®®ï¼šä¸´æ—¶æ–‡ä»¶åŠ å…¥ .gitignoreï¼ˆæˆ–åˆ é™¤ï¼‰ï¼›æ„å»ºç¼“å­˜å¯è¿è¡Œ tools\clean.ps1ï¼ˆ-Stale æ¸…æ®‹ç•™ï¼‰ã€‚'
+Write-Host '  ´¦Àí½¨Òé£ºÁÙÊ±ÎÄ¼ş¼ÓÈë .gitignore£¨»òÉ¾³ı£©£»¹¹½¨»º´æ¿ÉÔËĞĞ tools\clean.ps1£¨-Stale Çå²ĞÁô£©¡£'
 Write-Host ''
 exit 1
