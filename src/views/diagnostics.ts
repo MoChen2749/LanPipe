@@ -66,6 +66,7 @@ export function mountDiagnostics(container: HTMLElement): () => void {
     let disc: DiscoveryDiag | null = null;
     let netPerm = "";
     let storage: { granted: boolean; supported: boolean; legacy: boolean; sdk: number } | null = null;
+    let deviceName: { name: string; source: string } | null = null;
     let error = "";
     try {
       data = await api.diagnostics();
@@ -87,6 +88,11 @@ export function mountDiagnostics(container: HTMLElement): () => void {
         storage = await api.androidAllFilesAccess();
       } catch {
         storage = null;
+      }
+      try {
+        deviceName = await api.androidDeviceName();
+      } catch {
+        deviceName = null;
       }
     }
     if (disposed) return;
@@ -115,6 +121,12 @@ export function mountDiagnostics(container: HTMLElement): () => void {
         row(t("diagnostics.osBuild"), String(data.osBuild)),
     row(t("diagnostics.builtAt"), data.builtAt ? new Date(data.builtAt * 1000).toLocaleString() : "-"),
         row(t("diagnostics.webview"), webviewLabel(data.webviewVersion)),
+        ...(isAndroid && deviceName
+          ? [
+              row(t("diagnostics.deviceName"), deviceName.name),
+              row(t("diagnostics.deviceNameSource"), deviceName.source),
+            ]
+          : []),
         ...(isAndroid
           ? []
           : [

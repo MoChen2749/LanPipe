@@ -195,7 +195,14 @@ export function applyTransferEvent(event: TransferEvent): void {
         current.sessionId === event.sessionId;
       const deltaBytes = isSame ? event.bytesDone - current.bytesDone : 0;
       const deltaMs = isSame ? now - current.updatedAt : 0;
-      const speed = deltaMs > 200 ? (deltaBytes / deltaMs) * 1000 : (current?.speed ?? 0);
+      const elapsedMs = isSame ? now - (current.startedAt || now) : 0;
+      // 瞬时速度在首个采样间隔内不可靠（只有 1~2 个事件时差值为 0），
+      // 这里用「瞬时速度 EMA + 本次会话平均速度」兜底，避免早期一直显示 0 B/s。
+      const instant = deltaMs > 200 ? (deltaBytes / deltaMs) * 1000 : 0;
+      const average = elapsedMs > 400 ? (event.bytesDone / elapsedMs) * 1000 : 0;
+      const previous = current?.speed ?? 0;
+      const speed =
+        instant > 0 ? Math.round(instant * 0.5 + previous * 0.5) : Math.round(average || previous);
       setTransfer({
         direction,
         sessionId: event.sessionId,

@@ -48,7 +48,8 @@ async function adoptAndroidDeviceName(settings: AppConfig): Promise<void> {
   const current = settings.displayName.trim();
   if (current && current !== "LanPipe-Device" && current !== "lanpipe-device") return;
   try {
-    const name = (await api.androidDeviceName()).trim();
+    const info = await api.androidDeviceName();
+    const name = info.name.trim();
     if (!name) return;
     await api.saveSettings({ ...settings, displayName: name });
     const latest = getState().settings;

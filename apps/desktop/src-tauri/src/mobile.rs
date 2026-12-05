@@ -400,26 +400,47 @@ pub async fn android_public_download_dir(_app: tauri::AppHandle) -> Result<Strin
     Err("android_public_download_dir: 仅在 Android 可用".into())
 }
 
-/// Android 系统设备名（「设置 → 关于本机」里的手机名称），用于默认显示名。
+/// Android 系统设备名（「设置 → 关于本机」里的手机名称）及其来源，用于默认显示名与诊断。
+#[derive(serde::Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceNameInfo {
+    pub name: String,
+    /// 命中的来源：`settings.global.device_name`、`ro.product.marketname` 等。
+    pub source: String,
+    pub sdk: i32,
+    pub manufacturer: String,
+    pub model: String,
+}
+
 #[cfg(target_os = "android")]
 #[tauri::command]
-pub async fn android_device_name(app: tauri::AppHandle) -> Result<String, String> {
+pub async fn android_device_name(app: tauri::AppHandle) -> Result<DeviceNameInfo, String> {
     use tauri::Manager as _;
     #[derive(serde::Deserialize)]
     struct Resp {
         name: String,
+        source: String,
+        sdk: i32,
+        manufacturer: String,
+        model: String,
     }
     let handle = app.state::<NativeBridge>().inner().handle.clone();
     let resp: Resp = handle
         .run_mobile_plugin_async::<Resp>("deviceName", ())
         .await
         .map_err(|e| e.to_string())?;
-    Ok(resp.name)
+    Ok(DeviceNameInfo {
+        name: resp.name,
+        source: resp.source,
+        sdk: resp.sdk,
+        manufacturer: resp.manufacturer,
+        model: resp.model,
+    })
 }
 
 #[cfg(not(target_os = "android"))]
 #[tauri::command]
-pub async fn android_device_name(_app: tauri::AppHandle) -> Result<String, String> {
+pub async fn android_device_name(_app: tauri::AppHandle) -> Result<DeviceNameInfo, String> {
     Err("android_device_name: 仅在 Android 可用".into())
 }
 

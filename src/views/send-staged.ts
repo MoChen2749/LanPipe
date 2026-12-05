@@ -154,7 +154,8 @@ export function createStagedCard(): StagedCardView {
         }
       },
     },
-    t("send.stop"),
+    svgIcon(icons.stop, 13),
+    el("span", { class: "btn-label", text: t("send.stop") }),
   ) as HTMLButtonElement;
   const clearButton = el(
     "button",

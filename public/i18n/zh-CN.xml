@@ -98,7 +98,9 @@
 
 
 
-        <string key="diagnostics.webview">WebView2 版本</string>
+        <string key="diagnostics.deviceName">设备名</string>
+  <string key="diagnostics.deviceNameSource">设备名来源</string>
+  <string key="diagnostics.webview">WebView2 版本</string>
 
 
 

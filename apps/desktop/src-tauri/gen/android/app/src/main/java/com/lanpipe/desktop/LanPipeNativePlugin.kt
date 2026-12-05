@@ -44,6 +44,7 @@ class LanPipeNativePlugin(private val appActivity: Activity) : Plugin(appActivit
     companion object {
         private const val TAG = "lanpipe-native"
         private const val MAX_TREE_DEPTH = 24
+        private val PROP_LINE = Regex("^\\[([^\\]]+)]:\\s*\\[(.*)]$")
     }
 
     // ------------------------------------------------------------------
@@ -164,23 +165,71 @@ class LanPipeNativePlugin(private val appActivity: Activity) : Plugin(appActivit
     /**
      * 系统设备名（手机「设置 → 关于本机」里显示的名称）。
      *
-     * 顺序：Settings.Global.DEVICE_NAME（Android 7.1+，用户可改）→
-     *       蓝牙名称（部分厂商同步到这里）→ Build.MODEL 兜底。
+     * 不同厂商存放位置不同，按优先级依次尝试：
+     * 1. Settings.Global.DEVICE_NAME —— AOSP 标准位置（Android 7.1+，用户/系统可改）；
+     * 2. Settings.Secure "bluetooth_name" / Settings.System "device_name" —— 部分 ROM 同步到这里；
+     * 3. 厂商市场名属性：ro.product.marketname（小米 HyperOS 官方推荐）、
+     *    ro.vendor.oplus.market.name（OPPO/OnePlus/realme ColorOS）、ro.oppo.market.name、
+     *    ro.vivo.market.name、ro.config.marketing_name（华为 EMUI）；
+     * 4. Build.MODEL 兜底。
      */
     @Command
     fun deviceName(invoke: Invoke) {
         val resolver = appActivity.contentResolver
-        val globalName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
-            Settings.Global.getString(resolver, Settings.Global.DEVICE_NAME)
-        } else {
-            null
+        val candidates = linkedMapOf<String, String?>()
+        candidates["settings.global.device_name"] =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
+                safeGet { Settings.Global.getString(resolver, Settings.Global.DEVICE_NAME) }
+            } else null
+        candidates["settings.secure.bluetooth_name"] =
+            safeGet { Settings.Secure.getString(resolver, "bluetooth_name") }
+        candidates["settings.system.device_name"] =
+            safeGet { Settings.System.getString(resolver, "device_name") }
+        val props = readSystemProps()
+        listOf(
+            "ro.product.marketname",
+            "ro.product.vendor.marketname",
+            "ro.product.odm.marketname",
+            "ro.vendor.oplus.market.name",
+            "ro.oppo.market.name",
+            "ro.vivo.market.name",
+            "ro.config.marketing_name",
+        ).forEach { key -> candidates[key] = props[key] }
+        candidates["build.model"] = Build.MODEL
+
+        val entry = candidates.entries.firstOrNull { !it.value.isNullOrBlank() }
+        val name = entry?.value?.trim().orEmpty().ifBlank { "Android" }
+        Log.i(TAG, "deviceName name=$name source=${entry?.key ?: "fallback"} sdk=${Build.VERSION.SDK_INT}")
+        invoke.resolve(
+            JSObject().apply {
+                put("name", name)
+                put("source", entry?.key ?: "fallback")
+                put("sdk", Build.VERSION.SDK_INT)
+                put("manufacturer", Build.MANUFACTURER)
+                put("model", Build.MODEL)
+            },
+        )
+    }
+
+    private fun safeGet(block: () -> String?): String? = try {
+        block()
+    } catch (e: Exception) {
+        null
+    }
+
+    /** 一次性读取全部系统属性（`getprop` 输出形如 `[ro.product.model]: [Xiaomi 14]`）。 */
+    private fun readSystemProps(): Map<String, String> {
+        return try {
+            val process = Runtime.getRuntime().exec(arrayOf("getprop"))
+            val text = process.inputStream.bufferedReader().use { it.readText() }
+            process.waitFor()
+            text.lineSequence().mapNotNull { line ->
+                val match = PROP_LINE.matchEntire(line.trim()) ?: return@mapNotNull null
+                match.groupValues[1] to match.groupValues[2]
+            }.toMap()
+        } catch (e: Exception) {
+            emptyMap()
         }
-        val bluetoothName = Settings.Secure.getString(resolver, "bluetooth_name")
-        val name = listOf(globalName, bluetoothName, Build.MODEL)
-            .firstOrNull { !it.isNullOrBlank() }
-            ?.trim()
-            ?: "Android"
-        invoke.resolve(JSObject().apply { put("name", name) })
     }
 
     // ------------------------------------------------------------------

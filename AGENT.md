@@ -1227,3 +1227,28 @@ ot_required），诊断页新增「本地网络权限」行：已授予 / 未授
 - 发送 4 万个小文件期间，跨 5 次进度更新的 `.staged-card` 与停止按钮节点引用不变（`stableCard/stableBtn: true`），标题从 0% 递增，行内「1.32 MiB / 9.77 MiB」与整体百分比一致。
 - 点击「停止发送」后回到待发送清单；接收端「停止接收」后进入「已停止」并提示可续传。
 - 空闲接收页不再出现空白横幅；`[hidden]` 规则下完成态不显示停止按钮。
+
+### 16.35 设备名多来源读取、按字节估算进度与速度/ETA（2026-12-05）
+
+**设备名（Android）**
+- 现象：ColorOS / HyperOS 等国产 ROM 上仍显示默认 `LanPipe-Device`。
+- 根因：只读了 `Settings.Global.DEVICE_NAME` 与 `Settings.Secure "bluetooth_name"`，这两处在不少国产 ROM 上是空的；真正的「关于本机」名称在各厂商自己的属性里。
+- 读取顺序（`LanPipeNativePlugin.deviceName`）：
+  1. `Settings.Global.DEVICE_NAME`（AOSP 标准，Android 7.1+）
+  2. `Settings.Secure "bluetooth_name"`、`Settings.System "device_name"`
+  3. 厂商市场名属性（一次性 `getprop` 后按 key 取）：`ro.product.marketname`（[小米 HyperOS 官方推荐](https://dev.mi.com/xiaomihyperos/documentation/detail?pId=1635)、vivo/三星等亦使用）、`ro.product.vendor.marketname`、`ro.product.odm.marketname`、`ro.vendor.oplus.market.name`（OPPO/OnePlus/realme ColorOS）、`ro.oppo.market.name`、`ro.vivo.market.name`、`ro.config.marketing_name`（华为 EMUI）
+  4. `Build.MODEL` 兜底
+- 返回 `{ name, source, sdk, manufacturer, model }`，`source` 是命中的 key（如 `ro.vendor.oplus.market.name`），诊断页新增「设备名」「设备名来源」两行。
+- `adoptAndroidDeviceName` 仍只在显示名为空或仍为 `LanPipe-Device` 时覆盖一次；Kotlin 侧 `Log.i(TAG, "deviceName name=… source=…")` 便于 logcat 定位。
+- 验证提示词：`docs/mobile/ANDROID-DEVICE-NAME-PROMPT.md`。
+
+**进度条按字节估算**
+- 接收卡片整体百分比改为优先按字节（`bytesDone / bytesTotal`），字节总数未知时才退回文件数；发送侧标题百分比原本就是字节口径，保持不变。
+- 逐文件行内进度本就是该文件字节比，不动。
+
+**速度与剩余时间**
+- 旧实现只在「事件间隔 > 200ms」时算瞬时速度，且首帧直接为 0；剩余时间用了 `fmtTime()`（日期格式化）显示成「1/1 08:00」。
+- `store.ts` 改为：瞬时速度 EMA（0.5 权重）+ 本次会话平均速度（`bytesDone / 已用时间`）兜底；`receive-current.ts` 的 ETA 用 `fmtSeconds((bytesTotal - bytesDone) / speed)`，速度不足 1 KiB/s 时显示「—」。
+
+**窄屏停止按钮**
+- 「停止发送」「停止接收」改为图标 + 文字；`@media (max-width: 430px)` 下隐藏文字只留停止图标，避免手机窄屏挤压标题。

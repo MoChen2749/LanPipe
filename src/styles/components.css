@@ -738,3 +738,17 @@
 .muted.ok {
   color: var(--success);
 }
+
+/* 卡片头里的破坏性操作按钮：窄屏（手机）只保留图标，避免「停止发送」挤占标题。 */
+.card-head .btn.danger {
+  gap: 4px;
+}
+
+@media (max-width: 430px) {
+  .card-head .btn.danger .btn-label {
+    display: none;
+  }
+  .card-head .btn.danger {
+    padding: 0 8px;
+  }
+}

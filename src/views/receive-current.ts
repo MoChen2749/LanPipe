@@ -2,7 +2,7 @@ import { api } from "../api/tauri";
 import { getState, type TransferView } from "../state/store";
 import { el, icons, svgIcon } from "../ui/dom";
 import { t } from "../i18n";
-import { fmtBytes, fmtSpeed, fmtTime, percentOf } from "../ui/format";
+import { fmtBytes, fmtSeconds, fmtSpeed, percentOf } from "../ui/format";
 import { toast } from "../actions";
 
 /** 已发出停止指令的会话，避免连点重复调用后端命令。 */
@@ -61,7 +61,8 @@ export function createReceiveCurrent(): CurrentCardView {
         }
       },
     },
-    t("receive.stop"),
+    svgIcon(icons.stop, 13),
+    el("span", { class: "btn-label", text: t("receive.stop") }),
   ) as HTMLButtonElement;
   const head = el(
     "div",
@@ -93,8 +94,9 @@ export function createReceiveCurrent(): CurrentCardView {
     }
     if (tr.state !== "active") stopRequestedFor = null;
 
+    // 进度以字节为准（文件大小差异大，按文件数估算会失真）；字节总数未知时退回文件数。
     const percent =
-      tr.filesTotal > 0 ? percentOf(tr.filesDone, tr.filesTotal) : percentOf(tr.bytesDone, tr.bytesTotal);
+      tr.bytesTotal > 0 ? percentOf(tr.bytesDone, tr.bytesTotal) : percentOf(tr.filesDone, tr.filesTotal);
     title.textContent = stateTitle(tr.state);
     from.textContent = t("receive.current.from", { name: tr.peerName || t("common.unknown") });
     stopButton.hidden = tr.state !== "active";
@@ -110,7 +112,11 @@ export function createReceiveCurrent(): CurrentCardView {
     });
     speedText.hidden = tr.state !== "active";
     if (tr.state === "active") {
-      speedText.textContent = t("receive.current.speed", { speed: fmtSpeed(tr.speed), eta: fmtTime(0) });
+      const remaining = tr.speed > 1024 ? (tr.bytesTotal - tr.bytesDone) / tr.speed : 0;
+      speedText.textContent = t("receive.current.speed", {
+        speed: fmtSpeed(tr.speed),
+        eta: fmtSeconds(remaining),
+      });
     }
 
     if (tr.state === "stopped") {
