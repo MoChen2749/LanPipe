@@ -39,7 +39,14 @@ export interface PathSummary {
 }
 
 export type TransferEvent =
-  | { kind: "incoming"; sessionId: string; rootName: string; files: number; bytes: number }
+  | {
+      kind: "incoming";
+      sessionId: string;
+      rootName: string;
+      files: number;
+      bytes: number;
+      peerName: string;
+    }
   | {
       kind: "receiveProgress";
       sessionId: string;

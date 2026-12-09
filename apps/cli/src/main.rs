@@ -11,7 +11,8 @@ use std::process::exit;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use lanpipe_net::{
-    send_paths, start_discovery, start_receiver, DiscoveryEvent, TransferEvent,
+    send_paths_cancellable_named, start_discovery, start_receiver, CancelHandle, DiscoveryEvent,
+    TransferEvent,
 };
 
 fn usage() {
@@ -184,7 +185,18 @@ async fn send(args: &[String]) -> i32 {
             }
         }
     });
-    let result = send_paths(addr, paths, streams, tx).await;
+    let sender_name = std::env::var("COMPUTERNAME")
+        .or_else(|_| std::env::var("HOSTNAME"))
+        .unwrap_or_else(|_| "lanpipe-cli".to_string());
+    let result = send_paths_cancellable_named(
+        addr,
+        paths,
+        streams,
+        tx,
+        CancelHandle::new(),
+        sender_name,
+    )
+    .await;
     let _ = printer.await;
     match result {
         Ok(()) => 0,

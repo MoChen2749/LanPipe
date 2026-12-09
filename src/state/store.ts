@@ -100,8 +100,10 @@ export function notify(): void {
     notifyScheduled = false;
     for (const fn of listeners) fn();
   };
+  // 窗口被遮挡/最小化时 rAF 会被暂停，单靠它会让界面「看起来卡住」；
+  // 用一次性的定时器兜底，保证后台也能刷新（rAF 已触发时 flush 幂等）。
   if (typeof requestAnimationFrame === "function") requestAnimationFrame(flush);
-  else window.setTimeout(flush, 16);
+  window.setTimeout(flush, 48);
 }
 
 export function setSettings(settings: AppConfig): void {
@@ -172,7 +174,7 @@ export function applyTransferEvent(event: TransferEvent): void {
       setTransfer({
         direction: "receive",
         sessionId: event.sessionId,
-        peerName: inferPeerName(event.sessionId),
+        peerName: event.peerName || inferPeerName(event.sessionId),
         rootName: event.rootName,
         filesDone: 0,
         filesTotal: event.files,

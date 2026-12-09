@@ -1252,3 +1252,21 @@ ot_required），诊断页新增「本地网络权限」行：已授予 / 未授
 
 **窄屏停止按钮**
 - 「停止发送」「停止接收」改为图标 + 文字；`@media (max-width: 430px)` 下隐藏文字只留停止图标，避免手机窄屏挤压标题。
+
+### 16.36 接收端会话结束语义、发送方名称与 MSI 去除 lanpipe_lib.dll（2026-12-09）
+
+**问题**
+- 接收来自 Android 的文件时，对端停止发送后接收端仍停在「正在接收」，进度不动；「来自设备」显示未知；窗口被遮挡/最小化后界面看起来卡住不刷新（手动右键刷新恢复）。
+- MSI 安装后 `C:\Program Files\LanPipe\` 会多出 `lanpipe_lib.dll`（cdylib 产物）。
+
+**根因与修复**
+- 接收端会话生命周期：控制连接 EOF/读错误时旧代码直接 `return`，既不 `end_session` 也不发终止事件。但控制连接会被复用为 0 号数据流、Done 又走新连接，不能一断就判结束，因此引入 `Session.open_conns: AtomicUsize` + `ConnGuard`：每个连接 +1，`Drop` 时 -1；减到 0 后再等 1500ms 宽限，若仍为 0 则 `abort_remote()`（仍在会话表中才 `emit_cancelled()` + `end_session()`），日志 `recv: 对端断开，会话 … 结束（可续传）`。
+- 发送方名称：协议 `Offer` 增加 `#[serde(default)] sender_name`（旧版本为空串）；`TransferEvent::Incoming` 增加 `peer_name`；发送端导出 `send_paths_cancellable_named(...)`（桌面用配置里的显示名，CLI 用 `COMPUTERNAME`→`HOSTNAME`→`lanpipe-cli`）；前端 `store` 的 incoming 事件写 `peerName`，接收卡片显示真实名称。
+- UI 刷新：`requestAnimationFrame` 在被遮挡/最小化的 WebView2 中可能不触发，`store.notify()` 增加 `setTimeout(flush, 48)` 兜底（flush 幂等），避免界面看似卡死。
+- MSI：`[lib] crate-type` 含 `cdylib`（Android 需要），Windows 构建会生成 `lanpipe_lib.dll` 并被 Tauri 一起打包。`tools/package.ps1` 的 msi 步骤改为 `tauri build --no-bundle` → 删除 `target\release\lanpipe_lib.dll` → `tauri bundle --bundles msi`；实测安装目录只剩 `lanpipe.exe` + 卸载快捷方式。
+
+**验证**
+- 新增回归测试 `crates/lanpipe-net/tests/receiver_abort.rs`：收 Offer（`sender_name: "断线的手机"`）→ 读 Accept → drop 控制连接 → 5s 内收到 `Cancelled { direction: "receive" }` 且 `peer_name` 正确。
+- 端到端：CLI 发送 4 GiB、接收页显示「来自 WIN-2H1782KNJDF」；中途 kill CLI 后约 1.5s 变「已停止」并显示可续传提示，日志出现 `recv: 对端断开`。
+- 门禁：`cargo test --workspace --all-targets` 16 passed（lib 6、e2e 2、resume 1、resync 1、cancel 1、send_cancel 1、receiver_abort 1、proto 3）；clippy `-D warnings` 通过；`check-i18n` missing none。
+- 构建环境注意：若本机已有 LanPipe 实例占用单实例与 `%LOCALAPPDATA%\com.lanpipe.desktop\EBWebView`，新进程会静默退出或 `window build FAILED: HRESULT(0x800700AA)`（资源占用）。测试前先结束所有 `lanpipe.exe`/`LanPipe.exe` 并等待数秒；救急可临时设置 `WEBVIEW2_USER_DATA_FOLDER` 指向独立目录。

@@ -9,7 +9,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::net::SocketAddr;
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -63,6 +63,8 @@ pub enum TransferEvent {
         root_name: String,
         files: u64,
         bytes: u64,
+        /// 发送方设备显示名（旧版本协议为空）。
+        peer_name: String,
     },
     ReceiveProgress {
         session_id: String,
@@ -156,6 +158,8 @@ struct Session {
     cancel: CancelHandle,
     /// 多连接可能同时观察到取消，保证 `Cancelled` 只上报一次。
     cancelled_emitted: AtomicBool,
+    /// 当前仍在为该会话服务的连接数（控制连接 + 数据连接 + Done 连接）。
+    open_conns: AtomicUsize,
     /// 逐文件进度节流：文件 id → 上次上报时间。
     file_progress: StdMutex<HashMap<u32, Instant>>,
 }
@@ -700,6 +704,67 @@ async fn abort_if_cancelled(
     true
 }
 
+/// 会话连接计数守卫：连接结束时递减；减到 0 后给一个短暂的宽限期（覆盖「数据连接已关、
+/// Done 连接尚未建立」的空档），宽限期后会话仍未结束且没有任何连接，就视为对端断开。
+struct ConnGuard {
+    session: Arc<Session>,
+    sessions: Sessions,
+    active: Arc<StdMutex<Option<CancelHandle>>>,
+}
+
+impl ConnGuard {
+    fn new(
+        session: Arc<Session>,
+        sessions: Sessions,
+        active: Arc<StdMutex<Option<CancelHandle>>>,
+    ) -> Self {
+        session.open_conns.fetch_add(1, Ordering::Relaxed);
+        Self {
+            session,
+            sessions,
+            active,
+        }
+    }
+}
+
+impl Drop for ConnGuard {
+    fn drop(&mut self) {
+        let remaining = self.session.open_conns.fetch_sub(1, Ordering::Relaxed) - 1;
+        if remaining != 0 {
+            return;
+        }
+        // 所有连接都走了：可能是正常流程里的短暂空档，也可能是发送端断开。
+        let session = Arc::clone(&self.session);
+        let sessions = Arc::clone(&self.sessions);
+        let active = Arc::clone(&self.active);
+        tokio::spawn(async move {
+            time::sleep(Duration::from_millis(1500)).await;
+            if session.open_conns.load(Ordering::Relaxed) == 0 {
+                abort_remote(&session, &sessions, &active).await;
+            }
+        });
+    }
+}
+
+/// 对端在会话完成前断开（取消发送、崩溃、断网）：结束会话并上报「已停止」，
+/// 避免接收端界面永远停在「正在接收」；已写出的 `.lp-part` 与 journal 保留，可续传。
+async fn abort_remote(
+    session: &Session,
+    sessions: &Sessions,
+    active: &Arc<StdMutex<Option<CancelHandle>>>,
+) {
+    let active_now = sessions.lock().await.contains_key(&session.id);
+    if !active_now {
+        return;
+    }
+    session.emit_cancelled();
+    end_session(sessions, active, session).await;
+    crate::log(&format!(
+        "recv: 对端断开，会话 {} 结束（可续传）",
+        session.id
+    ));
+}
+
 async fn handle_conn(
     mut stream: TcpStream,
     sessions: Sessions,
@@ -715,6 +780,8 @@ async fn handle_conn(
         return Ok(());
     };
 
+    // 只有 Offer 建立的「控制连接」在断开时才代表会话结束；数据流连接传输结束会正常收尾，
+    // 不能因为某条数据连接关闭就取消整个会话。
     let session: Arc<Session> = match ty {
         FrameType::Offer => {
             let offer: Offer =
@@ -781,6 +848,7 @@ async fn handle_conn(
             }
             let total_files = sizes.len() as u64;
             let session_id = offer.session_id.clone();
+            let peer_name = offer.sender_name.clone();
 
             // 断点续传：按 manifest 摘要查 journal，只信任「目标文件存在且大小一致」的完成记录。
             let mut completed: Vec<u32> = Vec::new();
@@ -852,6 +920,7 @@ async fn handle_conn(
                 received_emitted: AtomicBool::new(false),
                 cancel: cancel.clone(),
                 cancelled_emitted: AtomicBool::new(false),
+                open_conns: AtomicUsize::new(0),
                 file_progress: StdMutex::new(HashMap::new()),
             });
             let _ = events.send(TransferEvent::Incoming {
@@ -859,6 +928,7 @@ async fn handle_conn(
                 root_name: root_name.clone(),
                 files: total_files,
                 bytes: total_bytes,
+                peer_name: peer_name.clone(),
             });
             sessions.lock().await.insert(session_id.clone(), Arc::clone(&sess));
             *active.lock().unwrap_or_else(|e| e.into_inner()) = Some(cancel);
@@ -868,9 +938,10 @@ async fn handle_conn(
                 resume: resume_state,
             })
             .unwrap_or_default();
-            write_frame(&mut stream, FrameType::Accept, 0, 0, &acc)
-                .await
-                .map_err(|e| format!("发送 Accept 失败: {e}"))?;
+            if let Err(err) = write_frame(&mut stream, FrameType::Accept, 0, 0, &acc).await {
+                abort_remote(&sess, &sessions, &active).await;
+                return Err(format!("发送 Accept 失败: {err}"));
+            }
             if !dir_rels.is_empty() {
                 let dir_root = root.clone();
                 tokio::spawn(async move {
@@ -907,13 +978,17 @@ async fn handle_conn(
         }
     };
 
+    // 连接生命周期由守卫统计：最后一条连接结束 1.5s 后若会话仍未完成，判定为对端断开。
+    let _conn_guard = ConnGuard::new(Arc::clone(&session), Arc::clone(&sessions), Arc::clone(&active));
+
     loop {
         if abort_if_cancelled(&session, &sessions, &active).await {
             return Ok(());
         }
-        let frame = read_frame(&mut stream, MAX_CONTROL_FRAME)
-            .await
-            .map_err(|e| format!("读取帧失败: {e}"))?;
+        let frame = match read_frame(&mut stream, MAX_CONTROL_FRAME).await {
+            Ok(frame) => frame,
+            Err(err) => return Err(format!("读取帧失败: {err}")),
+        };
         let Some((ty, _flags, _s, payload)) = frame else {
             return Ok(());
         };
@@ -1024,6 +1099,7 @@ async fn handle_conn(
                 }
             }
             FrameType::Error => {
+                end_session(&sessions, &active, &session).await;
                 let msg = serde_json::from_slice::<ErrorMsg>(&payload)
                     .map(|m| m.message)
                     .unwrap_or_else(|_| "对端错误".into());
@@ -1217,6 +1293,18 @@ pub async fn send_paths_cancellable(
     events: mpsc::UnboundedSender<TransferEvent>,
     cancel: CancelHandle,
 ) -> Result<(), String> {
+    send_paths_cancellable_named(target, paths, streams, events, cancel, String::new()).await
+}
+
+/// 同 [`send_paths_cancellable`]，但附带发送方设备名，接收端据此展示「来自 xxx」。
+pub async fn send_paths_cancellable_named(
+    target: SocketAddr,
+    paths: Vec<PathBuf>,
+    streams: usize,
+    events: mpsc::UnboundedSender<TransferEvent>,
+    cancel: CancelHandle,
+    sender_name: String,
+) -> Result<(), String> {
     let streams = streams.clamp(1, 8);
     let (root_name, items, total_bytes) = collect_entries(&paths)?;
     let total_files = items.iter().filter(|i| !i.entry.is_dir).count() as u64;
@@ -1242,6 +1330,7 @@ pub async fn send_paths_cancellable(
         entries: manifest_entries,
         total_bytes,
         manifest_digest,
+        sender_name,
     };
     let payload = serde_json::to_vec(&offer).map_err(|e| e.to_string())?;
     write_frame(&mut control, FrameType::Offer, 0, 0, &payload)

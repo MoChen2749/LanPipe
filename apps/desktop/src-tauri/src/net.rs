@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use lanpipe_net::{
-    send_paths_cancellable, start_discovery, start_receiver, CancelHandle, DiscoveryEvent,
+    send_paths_cancellable_named, start_discovery, start_receiver, CancelHandle, DiscoveryEvent,
     DiscoveryHandle, PeerInfo, ReceiverHandle, TransferEvent, TRANSFER_CANCELLED,
 };
 use serde::Serialize;
@@ -133,9 +133,10 @@ fn transfer_json(ev: &TransferEvent) -> serde_json::Value {
             root_name,
             files,
             bytes,
+            peer_name,
         } => json!({
             "kind": "incoming", "sessionId": session_id, "rootName": root_name,
-            "files": files, "bytes": bytes
+            "files": files, "bytes": bytes, "peerName": peer_name
         }),
         TransferEvent::ReceiveProgress {
             session_id,
@@ -492,6 +493,8 @@ pub async fn start_send(
     let stream_count = streams
         .map(|s| s as usize)
         .unwrap_or(cfg.transfer.streams as usize);
+    // 让接收端能看到「来自 xxx」，旧版本接收端会忽略该字段。
+    let sender_name = cfg.display_name.clone();
 
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<TransferEvent>();
     let app_ev = app.clone();
@@ -516,7 +519,16 @@ pub async fn start_send(
     let app_task = app.clone();
     tauri::async_runtime::spawn(async move {
         let files: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
-        match send_paths_cancellable(addr, files, stream_count, tx, cancel.clone()).await {
+        match send_paths_cancellable_named(
+            addr,
+            files,
+            stream_count,
+            tx,
+            cancel.clone(),
+            sender_name,
+        )
+        .await
+        {
             Ok(()) => {}
             // 取消已经由引擎上报 Cancelled 事件，这里不再补发 Failed。
             Err(err) if err == TRANSFER_CANCELLED => {

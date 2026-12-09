@@ -40,8 +40,8 @@ pub(crate) fn log(msg: &str) {
 
 pub use discovery::{start_discovery, DiscoveryDiag, DiscoveryEvent, DiscoveryHandle, PeerInfo};
 pub use transfer::{
-    send_paths, send_paths_cancellable, start_receiver, CancelHandle, ReceiverHandle,
-    TransferEvent, TRANSFER_CANCELLED,
+    send_paths, send_paths_cancellable, send_paths_cancellable_named, start_receiver, CancelHandle,
+    ReceiverHandle, TransferEvent, TRANSFER_CANCELLED,
 };
 
 /// 公告周期（毫秒）。

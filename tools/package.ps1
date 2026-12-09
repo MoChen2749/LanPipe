@@ -415,7 +415,11 @@ function Build-Msi {
     Ensure-Frontend
     $tauri = Ensure-TauriCli
     Write-Detail '首次打包会自动下载 WiX 到 %LOCALAPPDATA%\tauri，可能需要几分钟 ...'
-    Invoke-Native $tauri @('build', '--bundles', 'msi') 'tauri build --bundles msi' (Join-Path $script:RepoRoot 'apps\desktop\src-tauri')
+    Invoke-Native $tauri @('build', '--no-bundle') 'tauri build --no-bundle' (Join-Path $script:RepoRoot 'apps\desktop\src-tauri')
+    # Windows 下 cdylib 会产出 lanpipe_lib.dll，Tauri 默认会把它一起打进 MSI；安装目录只需要 exe，打包前删除。
+    $libDll = Join-Path $script:RepoRoot 'target\release\lanpipe_lib.dll'
+    if (Test-Path -LiteralPath $libDll) { Remove-Item -LiteralPath $libDll -Force }
+    Invoke-Native $tauri @('bundle', '--bundles', 'msi') 'tauri bundle --bundles msi' (Join-Path $script:RepoRoot 'apps\desktop\src-tauri')
 
     $msi = $null
     foreach ($dir in @(

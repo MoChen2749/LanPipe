@@ -76,6 +76,9 @@ pub struct Offer {
     /// 清单摘要（xxHash64 十六进制），用于接收端查找断点续传 journal。
     #[serde(default)]
     pub manifest_digest: String,
+    /// 发送方设备显示名，用于接收端「来自 xxx」展示；旧版本不带该字段。
+    #[serde(default)]
+    pub sender_name: String,
 }
 
 /// 接收端已完成的文件（断点续传）。
