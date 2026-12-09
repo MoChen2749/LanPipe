@@ -1270,3 +1270,9 @@ ot_required），诊断页新增「本地网络权限」行：已授予 / 未授
 - 端到端：CLI 发送 4 GiB、接收页显示「来自 WIN-2H1782KNJDF」；中途 kill CLI 后约 1.5s 变「已停止」并显示可续传提示，日志出现 `recv: 对端断开`。
 - 门禁：`cargo test --workspace --all-targets` 16 passed（lib 6、e2e 2、resume 1、resync 1、cancel 1、send_cancel 1、receiver_abort 1、proto 3）；clippy `-D warnings` 通过；`check-i18n` missing none。
 - 构建环境注意：若本机已有 LanPipe 实例占用单实例与 `%LOCALAPPDATA%\com.lanpipe.desktop\EBWebView`，新进程会静默退出或 `window build FAILED: HRESULT(0x800700AA)`（资源占用）。测试前先结束所有 `lanpipe.exe`/`LanPipe.exe` 并等待数秒；救急可临时设置 `WEBVIEW2_USER_DATA_FOLDER` 指向独立目录。
+### 16.37 版本 0.1.3（2026-12-10）
+
+- 版本号统一到 `0.1.3`：`Cargo.toml`（workspace）、`package.json`、`apps/desktop/src-tauri/tauri.conf.json`、`docs/INSTALL.md`（适用版本与最后更新日期）、Android 提示词/设计文档中的示例文件名。
+- 本版内容：0.1.2 之后的界面与协议修复汇总（增量渲染防闪烁、停止发送/接收、逐文件进度、按字节进度与速度/ETA、Android 设备名与权限/接收目录/分享/WebView 83 兼容、接收端对端断开结束会话与发送方名称、窗口后台刷新兜底、MSI 去除 `lanpipe_lib.dll`），详见 `CHANGELOG.md` 的 `[0.1.3]` 段。
+- 发布：`.github/workflows/release.yml` 的 Windows 打包步骤改为 `tauri build --no-bundle` → 删除 `target/release/lanpipe_lib.dll` → `tauri bundle --bundles msi`，Release 资产与本地 `tools/package.ps1 -Bundles msi` 行为一致（安装目录不含 dll）。
+- README 由用户自行维护，本版未改动（其中版本号可能仍显示 0.1.2）。

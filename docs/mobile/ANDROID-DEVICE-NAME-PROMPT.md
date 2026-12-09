@@ -5,7 +5,7 @@
 
 ## 一、准备
 
-1. 安装本次构建的 APK：`artifacts\LanPipe_0.1.2_arm64-android.apk`（测试机需先卸载旧版，签名不同）。
+1. 安装本次构建的 APK：`artifacts\LanPipe_0.1.3_arm64-android.apk`（测试机需先卸载旧版，签名不同）。
 2. 打开应用一次，停留在首页（发送页）。
 3. 手机已连接 ADB，`adb devices` 能看到设备。
 

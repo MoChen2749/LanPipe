@@ -1,6 +1,6 @@
 name: Release
 
-# 推送 tag（例如 v0.1.2）触发：构建 Windows MSI + 独立 exe、Linux 桌面二进制 + 静态 CLI，
+# 推送 tag（例如 v0.1.3）触发：构建 Windows MSI + 独立 exe、Linux 桌面二进制 + 静态 CLI，
 # 签名并生成 latest.json，创建 GitHub Release。所有最终产物统一放在仓库根目录 artifacts\ 下。
 on:
   push:
@@ -58,7 +58,9 @@ jobs:
         run: |
           $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
           cd apps/desktop/src-tauri
-          npx --no-install tauri build --bundles msi
+          npx --no-install tauri build --no-bundle
+          Remove-Item ../../../target/release/lanpipe_lib.dll -Force -ErrorAction SilentlyContinue
+          npx --no-install tauri bundle --bundles msi
 
       - name: 收集 Windows 产物
         shell: powershell

@@ -1,6 +1,6 @@
 # LanPipe 安装与部署指南
 
-适用版本：`0.1.2`。最后更新：2026-11-27。
+适用版本：`0.1.3`。最后更新：2026-12-10。
 
 本指南覆盖三类目标：
 
@@ -30,14 +30,14 @@
 构建产物的 MSI 复制到仓库根目录 `artifacts/`（`LanPipe_<version>_x64_zh-CN.msi`，可用 `tools/package.ps1` 一键生成），提供中文安装包：
 
 ```text
-LanPipe_0.1.2_x64_zh-CN.msi
-LanPipe_0.1.2_x64_en-US.msi
+LanPipe_0.1.3_x64_zh-CN.msi
+LanPipe_0.1.3_x64_en-US.msi
 ```
 
 双击按向导安装。静默安装（管理员 PowerShell 或命令提示符）：
 
 ```powershell
-msiexec /i "LanPipe_0.1.2_x64_zh-CN.msi" /qn
+msiexec /i "LanPipe_0.1.3_x64_zh-CN.msi" /qn
 ```
 
 安装结果：
@@ -59,7 +59,7 @@ msiexec /x $product.PSChildName /qn
 
 ### 1.3 独立 exe
 
-从 Release 下载 `LanPipe_v0.1.2_x64-windows.exe`，无需安装、无需管理员权限，放到任意目录运行即可。
+从 Release 下载 `LanPipe_v0.1.3_x64-windows.exe`，无需安装、无需管理员权限，放到任意目录运行即可。
 
 - 运行该 exe；需要系统已装 WebView2 Runtime；
 - 配置优先写入 `%APPDATA%\LanPipe\config.json`；该位置不可写时（受限权限、便携场景）回退到 exe 同目录的 `config.json`；
@@ -140,9 +140,9 @@ powershell -File tools/build-linux.ps1 -Command desktop -Distro lanpipe-build
 静态二进制，可直接拷到任意 x86-64 Linux（musl，无 glibc 版本要求）：
 
 ```bash
-chmod +x lanpipe-cli_v0.1.2_x86_64-linux
-./lanpipe-cli_v0.1.2_x86_64-linux recv --dest /data/inbox --name build-node
-./lanpipe-cli_v0.1.2_x86_64-linux send 192.168.1.5:53311 /data/out --streams 4
+chmod +x lanpipe-cli_v0.1.3_x86_64-linux
+./lanpipe-cli_v0.1.3_x86_64-linux recv --dest /data/inbox --name build-node
+./lanpipe-cli_v0.1.3_x86_64-linux send 192.168.1.5:53311 /data/out --streams 4
 ```
 
 从源码构建：
@@ -164,8 +164,8 @@ CLI_TARGET=x86_64-unknown-linux-musl bash tools/build-linux.sh cli
 
 ```bash
 sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0 libayatana-appindicator3-1 librsvg2-2
-chmod +x LanPipe_v0.1.2_x86_64-linux
-./LanPipe_v0.1.2_x86_64-linux
+chmod +x LanPipe_v0.1.3_x86_64-linux
+./LanPipe_v0.1.3_x86_64-linux
 ```
 
 若界面中文显示为方块，安装中文字体：`sudo apt install fonts-noto-cjk`。

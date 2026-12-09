@@ -41,7 +41,7 @@
     build.bat
     build.bat windows
     build.bat all -SkipFrontend
-    build.bat msi -Url https://example.com/LanPipe_0.1.2_x64_zh-CN.msi
+    build.bat msi -Url https://example.com/LanPipe_0.1.3_x64_zh-CN.msi
 
 .NOTES
     Android release APK 使用 debug keystore 签名，仅用于安装测试，不能用于应用商店发布。
