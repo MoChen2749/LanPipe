@@ -1276,3 +1276,9 @@ ot_required），诊断页新增「本地网络权限」行：已授予 / 未授
 - 本版内容：0.1.2 之后的界面与协议修复汇总（增量渲染防闪烁、停止发送/接收、逐文件进度、按字节进度与速度/ETA、Android 设备名与权限/接收目录/分享/WebView 83 兼容、接收端对端断开结束会话与发送方名称、窗口后台刷新兜底、MSI 去除 `lanpipe_lib.dll`），详见 `CHANGELOG.md` 的 `[0.1.3]` 段。
 - 发布：`.github/workflows/release.yml` 的 Windows 打包步骤改为 `tauri build --no-bundle` → 删除 `target/release/lanpipe_lib.dll` → `tauri bundle --bundles msi`，Release 资产与本地 `tools/package.ps1 -Bundles msi` 行为一致（安装目录不含 dll）。
 - README 由用户自行维护，本版未改动（其中版本号可能仍显示 0.1.2）。
+### 16.38 v0.1.3 Release 发布记录（2026-12-10）
+
+- Release 工作流在 `v0.1.3` 首跑失败于「收集 Windows 产物」：`tauri build --no-bundle` + `tauri bundle --bundles msi` 只产出 MSI，`.msi.sig` 由 `tools/publish-release.ps1` 在后续步骤生成，收集步骤提前复制 `.sig` 时源文件不存在 → 修复为「收集 msi/exe → 生成 latest.json 时签名 → 校验四项齐全」（提交 `e3819b1`），随后删除并重建 tag `v0.1.3` 重新触发。
+- 发布结果：run `48360616963` 两个 job 均 success；Release `v0.1.3` 资产 6 项——`LanPipe_0.1.3_x64_zh-CN.msi` 4,194,304 B、`.msi.sig` 436 B、`LanPipe_0.1.3_x64-windows.exe` 10,706,944 B、`LanPipe_0.1.3_x86_64-linux` 8,750,168 B、`lanpipe-cli_0.1.3_x86_64-linux` 1,131,336 B、`latest.json` 881 B。
+- 校验：`releases/latest/download/latest.json` 返回 200、无 BOM、`version=0.1.3`、URL 指向 `v0.1.3` 的 MSI；安装该 MSI 后 `C:\\Program Files\\LanPipe\\` 只有 `lanpipe.exe`（`ProductVersion=0.1.3`）与卸载快捷方式，**无 `lanpipe_lib.dll`**，卸载干净。
+- 本地 `artifacts/` 同步为 0.1.3（MSI/exe/sig/两个 Linux 二进制/Android arm64 APK/latest.json）；README 仍为 0.1.2 文案（用户要求不改）。
