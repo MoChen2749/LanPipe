@@ -69,7 +69,6 @@ jobs:
           New-Item -ItemType Directory -Force -Path artifacts | Out-Null
           $msi = Get-ChildItem target/release/bundle/msi/*.msi | Select-Object -First 1
           Copy-Item $msi.FullName "artifacts/LanPipe_${version}_x64_zh-CN.msi"
-          Copy-Item "$($msi.FullName).sig" "artifacts/LanPipe_${version}_x64_zh-CN.msi.sig"
           Copy-Item target/release/lanpipe.exe "artifacts/LanPipe_${version}_x64-windows.exe"
 
       - name: 生成 latest.json
