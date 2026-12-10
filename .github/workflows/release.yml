@@ -105,7 +105,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           name: LanPipe ${{ github.ref_name }}
-          body: 忘加APK了
+          generate_release_notes: true
           files: artifacts/*
 
       - name: 上传构建产物
@@ -171,7 +171,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
-          body: 忘加APK了
+          generate_release_notes: false
           files: artifacts/*
 
       - name: 上传构建产物
@@ -247,7 +247,7 @@ jobs:
           src=$(find apps/desktop/src-tauri/gen/android/app/build/outputs/apk/universal/release -name "*.apk" | head -1)
           test -n "$src"
           "$bt/zipalign" -f 4 "$src" "$RUNNER_TEMP/lanpipe-aligned.apk"
-          "$bt/apksigner" sign --ks ci/android-debug.keystore --ks-pass pass:android --key-pass pass:android --ks-key-alias androiddebugkey --out "artifacts/LanPipe_${version}_arm64-android.apk" "$RUNNER_TEMP/lanpipe-aligned.apk"
+          "$bt/apksigner" sign --ks ci/android-debug.keystore --ks-pass pass:android --key-pass pass:android --ks-key-alias androiddebugkey --v4-signing-enabled false --out "artifacts/LanPipe_${version}_arm64-android.apk" "$RUNNER_TEMP/lanpipe-aligned.apk"
           ls -l artifacts
 
       - name: 创建 GitHub Release
@@ -255,8 +255,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
-          body: 忘加APK了
-          files: artifacts/*
+          generate_release_notes: false
+          files: artifacts/LanPipe_*.apk
 
       - name: 上传构建产物
         uses: actions/upload-artifact@v4
