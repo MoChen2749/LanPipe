@@ -103,7 +103,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           name: LanPipe ${{ github.ref_name }}
-          generate_release_notes: true
+          body: 忘加APK了
           files: artifacts/*
 
       - name: 上传构建产物
@@ -168,11 +168,89 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
-          generate_release_notes: false
+          body: 忘加APK了
           files: artifacts/*
 
       - name: 上传构建产物
         uses: actions/upload-artifact@v4
         with:
           name: LanPipe-linux-${{ github.ref_name }}
+          path: artifacts/*
+
+  android:
+    name: 构建 Android APK
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: 安装 JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: 安装 Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Rust 缓存
+        uses: swatinem/rust-cache@v2
+        with:
+          key: android-release
+
+      - name: 安装 Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: 安装 Android 组件
+        shell: powershell
+        run: |
+          sdkmanager --install "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" "ndk;29.0.14206865"
+          $ndk = Join-Path $env:ANDROID_HOME "ndk\29.0.14206865"
+          "NDK_HOME=$ndk" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "ANDROID_NDK_HOME=$ndk" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: 安装前端依赖
+        run: npm ci
+
+      - name: 构建前端
+        run: npm run build
+
+      - name: 构建 APK
+        working-directory: apps/desktop/src-tauri
+        shell: powershell
+        run: npx --no-install tauri android build --apk -t aarch64
+
+      - name: 签名 APK
+        shell: powershell
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart("v")
+          $bt = Join-Path $env:ANDROID_HOME "build-tools\37.0.0"
+          New-Item -ItemType Directory -Force -Path artifacts | Out-Null
+          $src = Get-ChildItem "apps/desktop/src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk" | Select-Object -First 1
+          if (-not $src) { throw "未找到 APK" }
+          $aligned = Join-Path $env:RUNNER_TEMP "lanpipe-aligned.apk"
+          & (Join-Path $bt "zipalign.exe") -f 4 $src.FullName $aligned
+          if ($LASTEXITCODE -ne 0) { throw "zipalign 失败" }
+          & (Join-Path $bt "apksigner.bat") sign --ks ci/android-debug.keystore --ks-pass pass:android --key-pass pass:android --ks-key-alias androiddebugkey --out "artifacts/LanPipe_${version}_arm64-android.apk" $aligned
+          if ($LASTEXITCODE -ne 0) { throw "apksigner 失败" }
+          Get-ChildItem artifacts | Select-Object Name, Length | Format-Table
+
+      - name: 创建 GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          body: 忘加APK了
+          files: artifacts/*
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: LanPipe-android-${{ github.ref_name }}
           path: artifacts/*
