@@ -6,6 +6,7 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -13,6 +14,7 @@ permissions:
 jobs:
   release:
     name: 构建并发布
+    if: github.event_name == 'push'
     runs-on: windows-latest
     env:
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -114,6 +116,7 @@ jobs:
 
   linux:
     name: 构建 Linux 二进制
+    if: github.event_name == 'push'
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -179,7 +182,7 @@ jobs:
 
   android:
     name: 构建 Android APK
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
@@ -206,15 +209,24 @@ jobs:
           key: android-release
 
       - name: 安装 Android SDK
-        uses: android-actions/setup-android@v3
+        run: |
+          set -e
+          SDK="$RUNNER_TEMP/android-sdk"
+          mkdir -p "$SDK/cmdline-tools"
+          curl -sSLo "$RUNNER_TEMP/cmdline-tools.zip" https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip
+          unzip -q "$RUNNER_TEMP/cmdline-tools.zip" -d "$RUNNER_TEMP/cmdline"
+          mv "$RUNNER_TEMP/cmdline/cmdline-tools" "$SDK/cmdline-tools/latest"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
 
       - name: 安装 Android 组件
-        shell: powershell
         run: |
-          sdkmanager --install "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" "ndk;29.0.14206865"
-          $ndk = Join-Path $env:ANDROID_HOME "ndk\29.0.14206865"
-          "NDK_HOME=$ndk" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          "ANDROID_NDK_HOME=$ndk" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          set -e
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" "ndk;29.0.14206865"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
 
       - name: 安装前端依赖
         run: npm ci
@@ -224,25 +236,22 @@ jobs:
 
       - name: 构建 APK
         working-directory: apps/desktop/src-tauri
-        shell: powershell
         run: npx --no-install tauri android build --apk -t aarch64
 
       - name: 签名 APK
-        shell: powershell
         run: |
-          $version = "${{ github.ref_name }}".TrimStart("v")
-          $bt = Join-Path $env:ANDROID_HOME "build-tools\37.0.0"
-          New-Item -ItemType Directory -Force -Path artifacts | Out-Null
-          $src = Get-ChildItem "apps/desktop/src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk" | Select-Object -First 1
-          if (-not $src) { throw "未找到 APK" }
-          $aligned = Join-Path $env:RUNNER_TEMP "lanpipe-aligned.apk"
-          & (Join-Path $bt "zipalign.exe") -f 4 $src.FullName $aligned
-          if ($LASTEXITCODE -ne 0) { throw "zipalign 失败" }
-          & (Join-Path $bt "apksigner.bat") sign --ks ci/android-debug.keystore --ks-pass pass:android --key-pass pass:android --ks-key-alias androiddebugkey --out "artifacts/LanPipe_${version}_arm64-android.apk" $aligned
-          if ($LASTEXITCODE -ne 0) { throw "apksigner 失败" }
-          Get-ChildItem artifacts | Select-Object Name, Length | Format-Table
+          set -e
+          version="${GITHUB_REF_NAME#v}"
+          bt="$ANDROID_HOME/build-tools/37.0.0"
+          mkdir -p artifacts
+          src=$(find apps/desktop/src-tauri/gen/android/app/build/outputs/apk/universal/release -name "*.apk" | head -1)
+          test -n "$src"
+          "$bt/zipalign" -f 4 "$src" "$RUNNER_TEMP/lanpipe-aligned.apk"
+          "$bt/apksigner" sign --ks ci/android-debug.keystore --ks-pass pass:android --key-pass pass:android --ks-key-alias androiddebugkey --out "artifacts/LanPipe_${version}_arm64-android.apk" "$RUNNER_TEMP/lanpipe-aligned.apk"
+          ls -l artifacts
 
       - name: 创建 GitHub Release
+        if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
