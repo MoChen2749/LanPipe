@@ -682,7 +682,7 @@ Win10 用 Acrylic、Win11 用 Mica，观感差别很大，`src/styles/materials.
 **打包入口**：`build.bat package` / `build.bat package publish`，内部调用 `tools/package.ps1`。**所有最终产物统一输出到仓库根目录 `artifacts/`**（`.gitignore` 已忽略），命名固定：`LanPipe_<version>_x64_zh-CN.msi`（+ `.msi.sig`）、`LanPipe_<version>_x64-windows.exe`、`LanPipe_<version>_x86_64-linux`、`lanpipe-cli_<version>_x86_64-linux`、`LanPipe_<version>_arm64-android-debug.apk`、`latest.json`。
 
 - 用法：`powershell -File tools/package.ps1`（默认 `msi,exe`）；`-Bundles msi,exe,linux,android,portable,all`；`-SkipFrontend`、`-Clean`、`-OutDir`；`-Publish -Url` 额外生成 `latest.json`。
-- **MSI（主交付）**：`bundle.targets = ["msi"]`、`bundle.windows.wix.language = ["zh-CN"]`，构建产物仍在 `target/release/bundle/msi/`，脚本复制为 `artifacts/LanPipe_<version>_x64_zh-CN.msi`（约 4.0 MB）。
+- **MSI（主交付）**：`bundle.targets = ["msi"]`、`bundle.windows.wix.language = ["zh-CN"]`，构建产物位于 `target/Windows_x86_64_target/release/bundle/msi/`（2026-12-18 缓存统一前为 `target/release/bundle/msi/`，见 §16.40），脚本复制为 `artifacts/LanPipe_<version>_x64_zh-CN.msi`（约 4.0 MB）。
   - 安装位置 `C:\Program Files\LanPipe`（perMachine，需要管理员），带卸载快捷方式与「应用和功能」条目；
   - 版本信息来自 `tauri.conf.json` 的 `version` + `bundle.publisher/copyright/shortDescription/longDescription/licenseFile`；
   - 实测：`msiexec /i ... /qn` → 安装成功、`lanpipe.exe` 可运行、`msiexec /x {ProductCode} /qn` → 卸载干净。

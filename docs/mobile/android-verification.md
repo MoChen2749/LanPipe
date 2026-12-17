@@ -1,5 +1,7 @@
 # Android 原生桥接验收记录（task-13）
 
+> 注：本文件是 2026-11-29 的历史验收记录，下方「构建」命令中的 `.lanpipe-build` 环境变量路径已过时（该目录已迁移）。当前一键构建请用 `build.bat android-debug` / `build.bat android-release`，缓存统一在项目 `target/` 下（见 `AGENT.md` §16.40）。
+
 构建/验收时间：2026-11-29。模拟器：`lianyu-api35`（API 35，x86_64，`emulator-5554`，WHPX）。
 
 ## 构建
