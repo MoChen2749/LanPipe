@@ -4,10 +4,11 @@ $ErrorActionPreference = 'Stop'
 
 $root = Split-Path -Parent $PSScriptRoot
 $version = (Get-Content (Join-Path $root 'package.json') -Raw | ConvertFrom-Json).version
-$exe = Join-Path $root 'target\release\lanpipe.exe'
-if (-not (Test-Path $exe)) { throw "missing $exe; run cargo build --release --features custom-protocol -p lanpipe first" }
+$targetDir = Join-Path $root 'target\Windows_x86_64_target'
+$exe = Join-Path $targetDir 'release\lanpipe.exe'
+if (-not (Test-Path $exe)) { throw "missing $exe; run build.bat windows (tools\package.ps1 windows) first" }
 
-$stage = Join-Path $root 'target\portable'
+$stage = Join-Path $root 'target\cache\tmp\portable'
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
 
@@ -29,7 +30,7 @@ $lines = @(
 )
 Set-Content -Path (Join-Path $stage '使用说明.txt') -Value $lines -Encoding UTF8
 
-$outDir = Join-Path $root 'target\release\bundle\portable'
+$outDir = Join-Path $targetDir 'release\bundle\portable'
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 $zip = Join-Path $outDir "LanPipe_${version}_x64-portable.zip"
 if (Test-Path $zip) { Remove-Item $zip -Force }

@@ -1,7 +1,7 @@
 # 生成自动更新清单 latest.json（配合 tauri-plugin-updater）
 # 用法示例（本地）：
 #   $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = "lanpipe-dev-key"
-#   .\tools\publish-release.ps1 -Installer "target\release\bundle\msi\LanPipe_0.1.1_x64_zh-CN.msi" `
+#   .\tools\publish-release.ps1 -Installer "target\Windows_x86_64_target\release\bundle\msi\LanPipe_0.1.1_x64_zh-CN.msi" `
 #       -Version "0.1.1" -Notes "修复若干问题" -Url "https://example.com/lanpipe/LanPipe_0.1.1_x64_zh-CN.msi"
 # CI 用法：私钥内容放在环境变量 TAURI_SIGNING_PRIVATE_KEY，口令放在 TAURI_SIGNING_PRIVATE_KEY_PASSWORD
 param(
@@ -11,7 +11,7 @@ param(
     [string]$Notes = "",
     [string]$KeyPath = ".keys/lanpipe-updater.key",
     [string]$Password = "",
-    [string]$OutFile = "target/release/bundle/latest.json"
+    [string]$OutFile = "target/Windows_x86_64_target/release/bundle/latest.json"
 )
 
 # 不使用 Stop：PS 5.1 下原生命令（npx/tauri）写 stderr 会抛 NativeCommandError 造成假失败，

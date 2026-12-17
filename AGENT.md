@@ -767,7 +767,7 @@ Win10 用 Acrylic、Win11 用 Mica，观感差别很大，`src/styles/materials.
   - 前台服务 `isForeground=true foregroundId=1001 types=0x00000001`；`android_insets` 返回 `{"top":49,"bottom":24,"ime":0}`；返回键、`android_exit` 正常；
   - 端到端接收：Windows CLI `lanpipe-cli send 127.0.0.1:15311 <file>`（`adb forward tcp:15311 tcp:53311`）→ Android 接收页显示「已完成 100% 1/1 文件 488 KiB」，落盘 `Android/data/com.lanpipe.desktop/files/Download/LanPipe/LanPipe-<ts>/`；
   - 截图：`docs/mobile/android-emulator.png`（发送页）、`docs/mobile/android-receive.png`（接收完成）。完整记录见 `docs/mobile/android-verification.md`。
-- 构建环境（本机沙箱必需）：`CARGO_HOME=F:\Projects\.lanpipe-build\cargo-home`、`GRADLE_USER_HOME=...\gradle-home`、`TEMP=...\tmp`、`ANDROID_USER_HOME=...\android-home`（只设这一个）；`ANDROID_HOME`/`NDK_HOME` 见 §16.15 上文。
+- 构建环境（本机沙箱必需）：构建缓存统一在项目 `target\` 内——各平台编译缓存 `target\<Platform>_<arch>_target\`，共享缓存 `target\cache\{cargo-home,gradle-home,android-home,tmp}`（`tools\package.ps1` 自动设置 `CARGO_HOME`/`GRADLE_USER_HOME`/`ANDROID_USER_HOME`/`TEMP`/`TMP`；2026-12-18 起取代旧的 `F:\Projects\.lanpipe-build`，见 §16.40）；`ANDROID_HOME`/`NDK_HOME` 见 §16.15 上文。
 - 已知限制：SAF 为拷贝语义（大文件有耗时与空间成本）；前台服务目前是骨架（未承载真实传输）；移动端无 Mica/Acrylic、无托盘；模拟器上多播发现不可用（真机需复验）；Android 16 本地网络权限未实现；未做真机与签名发布。
 
 ### 16.16 设备发现刷新交互与 Android 发现修正（2026-11-29）
@@ -1079,7 +1079,7 @@ ot_required），诊断页新增「本地网络权限」行：已授予 / 未授
 **背景**：仓库根目录曾长期堆积调试日志（`android-build*.log`、`check-win*.log`、`gradle-diag.log`、`android-pluginprobe.log`）、源码/工程备份（`*.bak`）、临时截图（`docs/**/_*.png`）与一个名字只由私有区字符构成的空目录；`.gitignore` 末尾 3 行还是 GBK/乱码。本次统一清理并补全忽略规则。
 
 **清理工具**
-- `tools\clean.ps1`：默认只清轻量构建缓存（`node_modules\.vite*`、`tools\__pycache__`、`gen\schemas`），**不动 `target\`**；`-All` 才删 `target\`、`target-linux\`、`dist\`、`dist-linux\`、`dist-bin\` 与 Tauri/Android 构建状态；`-Stale` 清根目录 `*.log`/`*.idsig`、未被 git 跟踪的 `*.bak`/`*.orig`、`docs` 下 `_*.png`、空标题目录；`-Artifacts` 清空 `artifacts\` 内容（保留目录）；`-DryRun` 只演练。脚本不删 `.git`、源码、锁文件、`.keys\`、`artifacts\` 目录本身；大目录删除必须显式 `-All`，避免打断并行构建。
+- `tools\clean.ps1`：默认只清轻量构建缓存（`node_modules\.vite*`、`tools\__pycache__`、`gen\schemas`），**不动 `target\`**；`-All` 才删 `target\`、`target-linux\`、`dist\`、`dist-linux\`、`dist-bin\`、Android 构建中间产物（含 `jniLibs`）与 Tauri/Android 构建状态；`-Stale` 清根目录 `*.log`/`*.idsig`、未被 git 跟踪的 `*.bak`/`*.orig`、`docs` 下 `_*.png`、空标题目录；`-Artifacts` 清空 `artifacts\` 内容（保留目录）；`-DryRun` 只演练。脚本不删 `.git`、源码、锁文件、`.keys\`、`artifacts\` 目录本身；大目录删除必须显式 `-All`，避免打断并行构建。
 - `tools\clean-check.ps1`：提交前检查，列出未被 `.gitignore` 覆盖的临时/缓存文件、未被忽略的缓存目录、被跟踪的日志/备份，发现问题非零退出。
 
 **约定**
@@ -1142,7 +1142,7 @@ ot_required），诊断页新增「本地网络权限」行：已授予 / 未授
 - `ANDROID_HOME` / `ANDROID_SDK_ROOT` = `F:\Android\android-sdk`（可回退 `%LOCALAPPDATA%\Android\Sdk`）
 - `NDK_HOME` = `...\ndk\30.0.14904198`（缺失时取 `ndk\` 下最高版本）
 - `JAVA_HOME` = `C:\Program Files\Java\jdk-17`
-- `CARGO_HOME` / `GRADLE_USER_HOME` / `ANDROID_USER_HOME` / `TEMP` / `TMP` 指向 `F:\Projects\.lanpipe-build\{cargo-home,gradle-home,android-home,tmp}`
+- `CARGO_HOME` / `GRADLE_USER_HOME` / `ANDROID_USER_HOME` / `TEMP` / `TMP` 指向项目内 `target\cache\{cargo-home,gradle-home,android-home,tmp}`（2026-12-18 起；此前在 `F:\Projects\.lanpipe-build`，见 §16.40）
 - build-tools 自动取最高版本（要求同时存在 `zipalign.exe` 与 `apksigner.bat`）；缺项时给出中文可读错误。
 
 **实现要点**
@@ -1176,7 +1176,7 @@ ot_required），诊断页新增「本地网络权限」行：已授予 / 未授
 **注意/限制**
 - `android-release` 虽是 release 构建，但本地流程仍用 `%USERPROFILE%\.android\debug.keystore` 签名，**仅供安装测试，不能用于应用商店**；正式发布应在 CI 用正式 keystore 并配置 Gradle signingConfig。
 - `build.bat linux` 的桌面二进制依赖 WSL 内已有的 Rust/Node 工具链（`tools\build-linux.sh deps` 可安装依赖）；首次 `npm ci` / `cargo` 编译较慢。
-- `clean` 会删除 `target\`、`dist*\`、`gen\android` 构建目录与 `artifacts\` 内容，执行前确认没有并行的 cargo/tauri/gradle 构建（本次曾导致他人 release 构建失败，已确认并重跑）。
+- `clean` 默认保留各平台编译缓存（`target\*_target\` 与 `target\cache\`），只清产物、旧布局残留与 Android 增量产物；`clean -All` 才删除整个 `target\`。执行前确认没有并行的 cargo/tauri/gradle 构建（本次曾导致他人 release 构建失败，已确认并重跑）。
 - 前端必须先构建（`frontendDist = ../../../dist`）；所有命令默认构建前端，只有显式 `-SkipFrontend` 才复用现有 `dist\`。
 
 ### 16.32 推送前检查与 AI/贡献者清理约定（2026-12-04，2026-12-05 修订）
@@ -1282,3 +1282,94 @@ ot_required），诊断页新增「本地网络权限」行：已授予 / 未授
 - 发布结果：run `48360616963` 两个 job 均 success；Release `v0.1.3` 资产 6 项——`LanPipe_0.1.3_x64_zh-CN.msi` 4,194,304 B、`.msi.sig` 436 B、`LanPipe_0.1.3_x64-windows.exe` 10,706,944 B、`LanPipe_0.1.3_x86_64-linux` 8,750,168 B、`lanpipe-cli_0.1.3_x86_64-linux` 1,131,336 B、`latest.json` 881 B。
 - 校验：`releases/latest/download/latest.json` 返回 200、无 BOM、`version=0.1.3`、URL 指向 `v0.1.3` 的 MSI；安装该 MSI 后 `C:\\Program Files\\LanPipe\\` 只有 `lanpipe.exe`（`ProductVersion=0.1.3`）与卸载快捷方式，**无 `lanpipe_lib.dll`**，卸载干净。
 - 本地 `artifacts/` 同步为 0.1.3（MSI/exe/sig/两个 Linux 二进制/Android arm64 APK/latest.json）；README 仍为 0.1.2 文案（用户要求不改）。
+
+### 16.39 多架构构建：Linux ARM64、Android x86_64、Windows ARM64（2026-12-17）
+
+**目标**：`tools/package.ps1` / `build.bat` 增加 Linux ARM64、Android x86_64、Windows ARM64 三套产物；CI `release.yml` 同步扩产。
+
+**脚本（保持 ANSI/GBK(CP936)+CRLF 编码，勿改 UTF-8/BOM；`build-linux.sh` 为 UTF-8 LF）**
+- `tools/build-linux.sh`：新增 `ARCH=x64|arm64`（默认 x64）。`arm64` 时：
+  - 输出名追加 `-arm64`：`dist-linux/lanpipe-arm64`、`dist-linux/lanpipe-cli-arm64`；
+  - `cmd_deps` 检查 `aarch64-linux-gnu-gcc/ar`、arm64 `pkg-config` 模块（`PKG_CONFIG_PATH=/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig` + `PKG_CONFIG_LIBDIR=...`，只设 LIBDIR 会漏检）、Rust target `aarch64-unknown-linux-gnu`；
+  - `build_cli`：交叉默认 `CLI_TARGET=aarch64-unknown-linux-musl`（可覆盖）；
+  - `build_desktop`：`PKG_CONFIG_ALLOW_CROSS=1` + 上述 PKG_CONFIG 变量 + `CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc`、`CC_aarch64_unknown_linux_gnu`、`AR_aarch64_unknown_linux_gnu`，`CARGO_TARGET_DIR=$ROOT/target/Linux_arm64_target`（2026-12-18 起统一到项目 `target/`，见 §16.40）；
+  - `deps` 失败时按架构打印 `ports.ubuntu.com` + `dpkg --add-architecture arm64` 安装提示。
+  - `pkg_ok` 同时传 `PKG_CONFIG_PATH` 和 `PKG_CONFIG_LIBDIR`；Rust target 检测用 `libstd*.rlib` 通配（不存在 `libstd.rlib`）。
+- `tools/build-linux.ps1`：新增 `-Arch x64|arm64`；按架构设置 `OutSuffix`、`ExpectedMachine`（x86-64 `0x3E` / AArch64 `0xB7`）、`CliTarget`、`LinkerEnv`、`WslArchPrefix`；`Test-RustTarget`/`Ensure-RustTarget` 用 `libstd*.rlib`；`Invoke-InWsl` 排除 `target-linux`/`target-arm64` 并传 `ARCH=arm64`；arm64 桌面回拷 `dist-linux\lanpipe-arm64` 并校验 ELF e_machine；头注释说明编码为 ANSI/GBK。
+- `tools/package.ps1` 新命令：
+  - `windows-arm64` → `LanPipe_<version>_arm64-windows.exe`；
+  - `linux-arm64` → `LanPipe_<version>_aarch64-linux` + `lanpipe-cli_<version>_aarch64-linux`；
+  - `android-x86-debug` / `android-x86-release` → `LanPipe_<version>_x86_64-android[-debug].apk`；`Build-Android -Abi x86_64`，用 `Test-ApkAbi`（Zip 内 `lib/<abi>/` 前缀，Rust 目标名先映射到 APK 的 ABI 目录：`aarch64`→`arm64-v8a`、`x86_64`→`x86_64`；2026-12-18 修正，见 §16.40）确认 ABI 正确、`Find-AndroidApk` 按时间倒序 + ABI 匹配避免拿到上一次构建的 APK；`apksigner` 统一加 `--v4-signing-enabled false`（不产出 `.idsig`）；
+  - `all` 仍只做原 5 步（windows/msi/linux/android-debug/android-release）；`-Bundles` 别名新增 `exe-arm64`、`linux-arm64`、`android-x86`；`help` 同步。
+- `build.bat` 菜单 11 项：1 clean / 2 windows / 3 windows-arm64 / 4 linux / 5 linux-arm64 / 6 android-debug / 7 android-release / 8 android-x86-debug / 9 android-x86-release / 10 msi / 11 all / 0 退出。
+
+**本机验证（Windows Server 2022 x64 + WSL lanpipe-build）**
+- `build-linux.ps1 -Command cli -Arch arm64`：`dist-linux\lanpipe-cli-arm64` 1,027,112 B，ELF aarch64（e_machine 0xB7），SHA256 `c9ad13e2…e81102`。
+- `build-linux.ps1 -Command desktop -Arch arm64`（WSL 交叉，8m03s）：`dist-linux\lanpipe-arm64` 8,067,728 B，ELF 64-bit ARM aarch64，SHA256 `cc0efce2…0b9a84`。
+- `package.ps1 android-x86-debug`：`artifacts\LanPipe_0.1.3_x86_64-android-debug.apk` 183,378,414 B（debug 含全量符号；APK 内仅 `lib/x86_64/liblanpipe_lib.so`），V3 签名校验通过。
+- `package.ps1 windows-arm64`：本机可构建，产物 `LanPipe_0.1.3_arm64-windows.exe`（PE machine `0xAA64`，≈9.35 MB）。
+
+**Windows ARM64 本机构建要点（踩坑记录）**
+- MSVC ARM64 工具链：`VS BuildTools` 需装 `Microsoft.VisualStudio.Component.VC.Tools.ARM64`（`VC\Tools\MSVC\14.44.35207\bin\Hostx64\arm64\cl.exe` + `lib\arm64\{msvcrt,vcruntime,libcmt}.lib`；安装期间 `download.visualstudio.microsoft.com` 极慢，可能反复超时重试，装完 CRT 库才齐全）。
+- 依赖 `ring 0.17.14` 在 `target.os == windows && target.arch == aarch64` 时强制 `clang` 编译 C/汇编（`build.rs` `configure_cc`），MSVC `cl.exe` 不行。
+- 本机无 LLVM，但 **Android NDK 自带 `clang.exe`（21.0.0）可替代**：设 `CC_aarch64_pc_windows_msvc=<ndk>\...\clang.exe`、`CXX_aarch64_pc_windows_msvc=clang++.exe`、`AR_aarch64_pc_windows_msvc=llvm-lib.exe`，并给 `CFLAGS_aarch64_pc_windows_msvc` 传 MSVC/SDK 头目录：`-isystem<MSVC>\include -isystem<SDK>\ucrt -isystem<SDK>\um -isystem<SDK>\shared`（用 8.3 短路径或任意无空格路径；`-imsvc` 在 NDK clang 上不支持，`-isystem` 支持）；`TEMP/TMP` 指向可写目录（否则 clang 报 `unable to make temporary file: Permission denied`）。`tools/package.ps1` 的 `Get-WindowsArm64Toolchain` / `Initialize-WindowsArm64Env` 已按此自动探测（PATH → LLVM → VS Llvm → Android NDK clang）并设置上述环境变量，链接仍用 MSVC `link.exe`（rustc 自动找到 arm64 库）。
+- 交叉编译不依赖 `CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_LINKER`（默认 MSVC linker 可链接）。
+
+**CI（`.github/workflows/release.yml`）**
+- `windows-arm64` 作业：`runs-on: windows-11-arm`（公开仓库公共 ARM64 runner，现为 VS2026 镜像），`continue-on-error: true`；`检查 Clang` 使用 pwsh 在 PATH、LLVM 安装目录、Visual Studio 各版本、hostedtoolcache 中递归查找 clang（缺失时 Chocolatey 安装 LLVM）；自动探测 MSVC ARM64 与 Windows SDK 并注入 ring 所需环境变量；构建 `aarch64-pc-windows-msvc` 并追加发布 `LanPipe_<ver>_arm64-windows.exe`。
+- `linux` 作业改为矩阵：`x64`/`ubuntu-22.04` 与 `arm64`/`ubuntu-24.04-arm`，`ARCH` 传入 `build-linux.sh`，产物 `LanPipe_<ver>_{x86_64,aarch64}-linux`、`lanpipe-cli_<ver>_{x86_64,aarch64}-linux`。
+- `android` 作业：Rust targets 加 `x86_64-linux-android`；一次循环 `aarch64`/`x86_64` 构建 + zipalign + apksigner（`--v4-signing-enabled false`），产出 `LanPipe_<ver>_arm64-android.apk` 与 `LanPipe_<ver>_x86_64-android.apk`，并打印 `unzip -l` 的 `lib/<abi>/liblanpipe_lib.so` 校验行。
+
+**WSL 构建环境注意（2026-12-17 实测）**
+- 同一 WSL 发行版里 `libwebkit2gtk-4.1-dev` / `libayatana-appindicator3-dev` 的 **amd64 与 arm64 开发包不能共存**（安装其中一个会替换另一个）：切到 `ARCH=arm64` 前需装 `:arm64` 版本，切回 x64 桌面构建前需重装 `:amd64` 版本；`deps` 失败提示里已给出两条命令。`-Command deps` 会按 `ARCH` 显示正确的库目录标题（x64 显示「本机 x86_64」）。
+- `build-linux.ps1` 的 WSL 同步已 `--exclude 'apps/desktop/src-tauri/gen/android'`：Android 构建产生的 `buildSrc/.gradle/*.lock` 在 `/mnt/f` 上会让 rsync 报 `Input/output error (5)` 并以退出码 23 失败。
+- 本机 `windows-arm64` 的 MSVC ARM64 工具链（VS BuildTools `VC.Tools.ARM64`）与 NDK clang 已就位；`tools/package.ps1 windows-arm64` 可自动探测并构建成功。
+- Linux 桌面二进制为 GLIBC 动态链接，运行依赖系统 WebKitGTK 4.1 / GTK3（`libwebkit2gtk-4.1-0` 等）；ARM 设备缺库时按 `docs/INSTALL.md` §2.2 安装（Debian 12+/Ubuntu 22.04+ 源均提供 arm64 包），无桌面环境可用静态 musl CLI。
+
+### 16.40 构建缓存统一、清理与发布流程收尾（2026-12-18）
+
+**目标（用户要求）**：把所有平台的构建缓存统一收进项目 `target/`；`clean` 默认保留编译缓存、只清产物与 Android 增量产物；修复 Android 增量构建打包旧 `.so` 的问题；本轮脚本改动合并为一个提交（不新增版本 tag），随后重发布既有 `v0.1.3`（更新日志正文指向 CHANGELOG，并补充 ARM 产物）。
+
+**缓存与产物布局**
+- 各平台编译缓存：`target/Windows_x86_64_target/`、`target/Windows_arm64_target/`、`target/Linux_x86_64_target/`、`target/Linux_arm64_target/`、`target/Android_arm64_target/`、`target/Android_x86_64_target/`（`CARGO_TARGET_DIR`）。
+- 共享缓存与临时目录：`target/cache/{cargo-home,gradle-home,android-home,tmp}`（`CARGO_HOME`、`GRADLE_USER_HOME`、`ANDROID_USER_HOME`、`TEMP`/`TMP`）；`target/cache/tmp` 下再分 `win-arm64`、`apk`、`wsl` 子目录，避免并发构建互相删文件。
+- 最终产物仍统一复制到仓库根 `artifacts/`（`package.ps1` 的 `Publish-Artifact`），来源路径随平台 target 目录变化。
+- 2026-12-18 之前各平台缓存直接放在 `target/` 根（`release/`、`debug/`、`aarch64-linux-android/` 等）或 `F:\Projects\.lanpipe-build\`；本次已迁移复用，旧目录不再被脚本引用。WSL 构建使用 `/mnt/f/Projects/lanpipe/target/Linux_{x86_64,arm64}_target`（`build-linux.sh` 默认 `$ROOT/target/Linux_<arch>_target`），`build-linux.ps1` 通过 `CARGO_TARGET_DIR` 传入。
+- 本机实测统一后首次构建会重编一次（路径与 `CARGO_HOME` 变化导致 fingerprint 失效，属一次性迁移成本）；之后热构建正常。
+
+**脚本改动（保持 ANSI/GBK+CRLF；`build-linux.sh` UTF-8 LF；修改请用 Python 读写再回写编码）**
+- `tools/package.ps1`：新增 `Get-PlatformTargetDir`/`Get-BuildCacheDir`；`Initialize-Toolchain` 设 `CARGO_HOME=target\cache\cargo-home`；`Ensure-Frontend` 支持 `-ForceFrontend`（`Test-FrontendFresh` 判断 `dist\index.html` 是否比 `apps/desktop/src`、`index.html`、`vite.config.*`、`package.json` 新）；`Build-Windows`/`Build-WindowsArm64`/`Build-Msi`/`Build-Linux*`/`Build-Android` 改用新缓存目录；`Build-Msi` 不再依赖 `apps\desktop\src-tauri\target`；新增 `Reset-AndroidBuildProducts`（每次 Android 构建前清 `gen\android\app\build`、`gen\android\build`、`.gradle`、`.kotlin`、`buildSrc\{build,.gradle}`、`app\src\main\jniLibs`，保留 `target\Android_*_target` 与 `target\cache`）；`Test-ApkAbi` 把 Rust 目标名映射为 APK 内 ABI 目录（`aarch64`/`arm64`→`arm64-v8a`、`x86_64`→`x86_64`、`armv7`→`armeabi-v7a`、`i686`→`x86`）；`Invoke-Clean` 新增 `-IncludeCache`（对应 `-All`），默认保留平台 target 与 `target\cache`（仅清 `cache\tmp\{apk-tmp,work}` 等临时物），清 `dist`、`dist-linux`、`dist-bin`、旧布局缓存目录、旧 `*.log`、`artifacts\` 内容（保留 `.keys`）；帮助文案更新。
+- `tools/build-linux.ps1`：`CARGO_TARGET_DIR=target/Linux_<arch>_target`；`Build-Cli` 交叉时传 `CARGO_HOME`；WSL 共享缓存 `target/cache/cargo-home`（`CARGO_HOME` 传入）；WSL 脚本生成到 `target\cache\tmp\wsl`；`-SkipFrontend` 已构建前端时 `SKIP_FRONTEND=1` 并跳过 rsync 的 `dist`；`Invoke-InWsl` 排除 `target`、`target-linux`、`target-arm64`、`dist-linux`、`dist-bin`、`artifacts` 等。
+- `tools/build-linux.sh`：`CARGO_HOME` 默认 `$ROOT/target/cache/cargo-home`；`CARGO_TARGET_DIR` 按 `ARCH` 指向 `target/Linux_*_target`；`cmd_bundle`/`cmd_clean` 路径同步；`SKIP_FRONTEND=1` 跳过前端构建。
+- `tools/clean.ps1`：`-All` 清理增加 `jniLibs` 与 Android 构建中间目录；头注释更新「默认保留编译缓存」（仍不删 `.git`/源码/锁文件/`.keys`/`artifacts` 目录）。
+- `tools/clean-check.ps1`：允许的缓存目录列表加入 `jniLibs` 等新路径。
+- `tools/make-portable.ps1` / `tools/publish-release.ps1`：默认路径改为 `target\Windows_x86_64_target\release\lanpipe.exe`、`artifacts\latest.json`。
+- `build.bat`：`clean` 菜单文案与新行为一致，底部提示 `build.bat clean -All` 才会清空缓存。
+- `.gitignore`：新增 `gen/android/app/src/main/jniLibs/` 等 Android 构建产物；`.gitattributes` 修正为 `*.bat -text`、`*.ps1 -text`（脚本为 GBK+CRLF，禁止 git 自动换行转换）。
+
+**增量构建修复（`apps/desktop/src-tauri/build.rs`）**
+- 旧代码 `cargo:rerun-if-changed=../../dist` 解析到不存在的 `apps/dist`，且 `built_at.txt` 每次构建重写、被 `lib.rs` 的 `include_str!` 引用，导致 **每次构建都重编 `lanpipe`**（release LTO 下约 4 分钟）。
+- 修复：`rerun-if-changed=../../../dist`、`src`、`../../../crates`、`../Cargo.toml`、`tauri.conf.json`；保留 `built_at.txt` 作为单次运行内的构建时间戳。实测：未改动时 `build.bat windows` 3.1s（cargo 1.2s）、`build.bat linux` 28.4s（WSL cargo 22s）；改前端/源码仍会重编 `lanpipe`（约 4 分钟，LTO 单 codegen unit 的预期代价）。
+
+**CI 与发布**
+- `tools/release-notes.mjs`：从 `CHANGELOG.md` 读取指定版本的「变更/修复/新增」生成 Release 正文（含重发布说明与 CHANGELOG 链接，`--out` 输出文件；无该版本时回退说明）。
+- `.github/workflows/release.yml`：各构建作业改用统一缓存目录与 `artifacts/` 路径；`release`/`windows-arm64`/`linux`/`android` 在 `push` 时以 `body_path: release-notes.md`、`generate_release_notes: false` 创建/追加资产；`android` 作业在循环内清 `app/build` 与 `jniLibs`、读取 `universal/release` 下 APK，并校验 `lib/<abi>/liblanpipe_lib.so`；新增 `finalize` 作业（`needs` 全部构建作业），删除 `.idsig`、检查关键资产是否存在、用 `gh release edit --notes-file` 统一回写正文（`GH_TOKEN` 用 `secrets.GITHUB_TOKEN`）。
+- 重发布既有 `v0.1.3` 不新增 tag：把 `v0.1.3` 指向合并后的新提交并 `git push --force origin refs/tags/v0.1.3`，由 tag 触发 Release 工作流；`CHANGELOG.md` 的 `[0.1.3]` 改为 `2026-12-18` 并合并原 `[未发布]` 条目，Release 正文指向 CHANGELOG。
+
+**CI 重发布运行与修复记录（run 50143186684 → 50149547450 → 50153378319）**
+- 首轮（run 50143186684，commit a6b36dd）：`release`（Windows x64）、`linux`（x64 + arm64 桌面与 CLI）成功；`windows-arm64` 失败（`检查 Clang` 步骤退出码 1，当时无日志权限未能确认具体原因）；`android` 失败（日志不可下载；本地 Android release 构建正常，疑与覆写 `CARGO_TARGET_DIR` 相关）；`finalize` 因 `needs` 失败被跳过。
+- 第二轮（run 50149547450，commit 77c98da）：`release`/`linux` 成功；`android`、`windows-arm64` 仍失败，`检查 Clang` 注解仅显示「Process completed with exit code 1」，日志需登录无法读取。查证：`windows-11-arm` 镜像已切换为 **VS2026**（`C:\Program Files\Microsoft Visual Studio\18\Enterprise`，LLVM 22.1.8 由 `Install-LLVM.ps1` 装到 `C:\Program Files\LLVM` 并加入机器 PATH），旧步骤的 `vswhere`/固定路径思路在 VS2026 新布局下不可靠。
+- 最终修复（commit b45b4ea）：
+  - `windows-arm64` 的 `检查 Clang` 改用 `shell: pwsh`：`Get-Command clang.exe` → 递归搜索 `C:\Program Files\LLVM`、`C:\Program Files (x86)\LLVM`、`C:\LLVM`、`C:\Program Files\Microsoft Visual Studio`、`C:\Program Files (x86)\Microsoft Visual Studio`、`C:\hostedtoolcache`；仍找不到时 `choco install llvm -y` 兜底；失败时输出 `::error::` 与目录/PATH 诊断。MSVC 根按 VS 版本目录嵌套扫描（兼容 `18\Enterprise\VC\Tools\MSVC\<ver>`），SDK 取 Windows Kits 10，`AR` 取 `llvm-lib.exe`（回退 `lib.exe`）；通过 `GITHUB_ENV` 注入 `CC_aarch64_pc_windows_msvc`/`CXX_...`/`AR_...`、`CFLAGS_...`（MSVC include + Windows SDK ucrt/um/shared 短路径 `-isystem`）与 clang 目录 `PATH`，并输出 `::notice::Clang/MSVC/SDK/AR` 便于注解排障。
+  - `android` 作业：打印 `df -h`；构建步骤 `set -euo pipefail` + `tee "$RUNNER_TEMP/android-<label>.log"` + `PIPESTATUS` 判失败；新增 `上传 Android 构建日志`（`if: always()`，artifact `LanPipe-android-logs-<ref>`）；不再覆写 `CARGO_TARGET_DIR`（使用默认 `target/`，与 `swatinem/rust-cache` 恢复路径一致）。
+  - `finalize` 改为 `if: always() && github.event_name == 'push'`。
+- 本地 Android release 验证：`build.bat android-release` 5 分 03 秒（Rust release 3m06s，Gradle 0.6m），产物 `artifacts\LanPipe_0.1.3_arm64-android.apk`（8,428,777 B），`apksigner verify` 通过（debug keystore，仅安装测试），APK 内仅 `lib/arm64-v8a/liblanpipe_lib.so`。
+- 最终运行（run 50153378319，commit b45b4ea，tag `v0.1.3` → annotated `2de72e8`）：**5 个作业全部成功**（`release`、`windows-arm64`、`linux` x64/arm64、`android`、`finalize`）。Release `v0.1.3` 资产共 11 个：`LanPipe_0.1.3_x64_zh-CN.msi`（4,194,304 B）+ `.msi.sig`、`LanPipe_0.1.3_x64-windows.exe`（10,706,944 B）、`LanPipe_0.1.3_arm64-windows.exe`（9,351,168 B）、`LanPipe_0.1.3_x86_64-linux`（8,750,168 B）、`LanPipe_0.1.3_aarch64-linux`（8,067,728 B）、`lanpipe-cli_0.1.3_x86_64-linux`（1,131,336 B）、`lanpipe-cli_0.1.3_aarch64-linux`（1,052,984 B）、`LanPipe_0.1.3_arm64-android.apk`（8,424,681 B）、`LanPipe_0.1.3_x86_64-android.apk`（8,961,254 B）、`latest.json`（881 B）；无 `.idsig` 残留。Release 正文由 `tools/release-notes.mjs` 从 `CHANGELOG.md` 生成（含重发布说明，并链接到 `CHANGELOG.md`），`finalize` 校验通过。
+
+**验证记录（本机 Windows Server 2022 x64 + WSL lanpipe-build）**
+- `clean -DryRun` 解析成功；默认 `clean` 4.4s 清 54 项/释放 1.22 GB，`artifacts` 12 项/232.71 MB 清空；保留 `target\*_target`、`target\cache`、`dist`。
+- `clean` 后 `build.bat windows` 3.1s（缓存命中，未重编）；`build.bat linux` 首次 430.9s（WSL 重编部分 GTK/tauri 与 lanpipe，增量缓存随后生效），复测 28.4s。
+- `clean` 后 `build.bat android-debug`：284.6s（Rust 2m39s，Gradle 首次重建）；第二次（保留 cargo 缓存、清 Gradle 产物）50.2s，APK 签名校验通过，产物 `artifacts\LanPipe_0.1.3_arm64-android-debug.apk`（debug 含符号约 180 MB）。
+- `android-x86-debug`：205.6s，产物 `artifacts\LanPipe_0.1.3_x86_64-android-debug.apk`（183,390,702 B，SHA256 `4d871448…6c9a`，APK 内仅 `lib/x86_64/liblanpipe_lib.so`），V3 签名校验通过。
+- 本地 APK 路径说明：`tauri android build --apk --target <abi>` 产出 `gen\android\app\build\outputs\apk\universal\{debug,release}\`（单 ABI 的 universal 包），与 CI 一致。
+- `release.yml` YAML 校验通过（jobs: release/windows-arm64/linux/android/finalize）；`release-notes.mjs` 渲染 `0.1.3` 正文通过；最终运行 50153378319 全部作业成功并完成 Release 校验（详见上文「CI 重发布运行与修复记录」）。

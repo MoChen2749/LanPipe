@@ -8,7 +8,12 @@ fn main() {
         .map(|d| d.as_secs())
         .unwrap_or(0);
     let _ = std::fs::write(out_dir.join("built_at.txt"), secs.to_string());
+    // 仅在真正影响产物时重跑构建脚本（build.rs 会写 built_at.txt，lib.rs 编译期读取它；
+    // 若这里列出的路径不存在或漏列，cargo 会每次重新执行脚本并连带重编整个 lanpipe，
+    // 导致增量构建失效。tauri.conf.json 的 frontendDist 是 ../../../dist。
     println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-changed=../../dist");
     println!("cargo:rerun-if-changed=tauri.conf.json");
+    println!("cargo:rerun-if-changed=../../../dist");
+    println!("cargo:rerun-if-changed=src");
+    println!("cargo:rerun-if-changed=../../../crates");
 }

@@ -1,4 +1,4 @@
-﻿*.sh text eol=lf
+*.sh text eol=lf
 *.yml text eol=lf
 *.yaml text eol=lf
 *.json text eol=lf
@@ -7,4 +7,7 @@
 *.ts text eol=lf
 *.css text eol=lf
 *.html text eol=lf
-*.xml text eol=lf*.bat text eol=crlf
+*.xml text eol=lf
+# 构建脚本为 ANSI(GBK)+CRLF，按二进制处理以避免跨平台换行/编码转换
+*.bat -text
+*.ps1 -text

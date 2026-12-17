@@ -2,17 +2,17 @@
 
 本项目遵循语义化版本（`MAJOR.MINOR.PATCH`）。格式参考 Keep a Changelog。
 
-## [未发布]
+## [0.1.3] - 2026-12-18
 
-### 变更
-
-- 暂无。
-
-## [0.1.3] - 2026-12-10
+> 本次为 v0.1.3 重发布：在原有 Windows x64 资产基础上，补充 Windows ARM64、Linux aarch64 与 Android x86_64 构建产物；同时统一构建缓存目录、改进清理与发布流程。原有 0.1.3 的变更与修复一并保留在下文。
 
 ### 变更
 
 - 日志分级：debug 构建保留逐包/逐轮/逐文件/逐目标等详细日志，release 构建只写关键日志（启动与版本、会话建立、错误含 errno、本机地址/接口摘要、peer 上下线、收发失败原因）；网络层与应用层新增内部 `debug_log!` 宏（release 空展开），前端 `console.*` 仅在开发构建输出，Android release 关键日志继续通过 `Log.i` 输出。
+- 构建缓存统一到项目 `target/` 目录：各平台编译缓存为 `target/Windows_x86_64_target/`、`target/Windows_arm64_target/`、`target/Linux_x86_64_target/`、`target/Linux_arm64_target/`、`target/Android_arm64_target/`、`target/Android_x86_64_target/`；Cargo/Gradle/Android 共享缓存与临时文件为 `target/cache/`（`cargo-home`、`gradle-home`、`android-home`、`tmp`）。构建脚本、清理脚本与文档同步更新，最终产物仍统一输出到 `artifacts/`。
+- `build.bat clean` / `tools\package.ps1 clean`：默认清理构建产物、旧缓存残留与 Android 增量产物（Gradle 中间产物、`jniLibs` 等）并清空 `artifacts\`，同时保留各平台编译缓存与 `target\cache\`；新增 `-All` 才会删除整个 `target\`。`tools\clean.ps1` 保持轻量清理（默认不动 `target\`，`-All` 才全清）。
+- `apksigner` 统一关闭 v4 签名（不产出 `.idsig`）；Android 构建与签名后校验 APK 内 ABI 目录与文件名一致。
+- Release 流程：各构建作业统一使用由 `tools/release-notes.mjs` 从本文件生成的 Release 说明（`release.yml` 新增收尾作业，清理 `.idsig`、校验关键资产并统一回写说明）。
 
 ### 修复
 
@@ -30,6 +30,10 @@
 - 接收页「来自设备」显示真实发送方名称：`Offer` 新增 `sender_name`，桌面端取本机显示名、CLI 取主机名。
 - 修复窗口被遮挡/最小化时界面停止刷新（`requestAnimationFrame` 暂停）：通知增加 48ms 定时器兜底。
 - 构建：MSI 不再安装 `lanpipe_lib.dll`（打包前删除 cdylib 产物，安装目录只保留 exe）。
+- 修复每次构建都重编主程序的问题：`build.rs` 的 `rerun-if-changed` 路径指向不存在的 `apps/dist`，且每次重写 `built_at.txt` 并被 `include_str!` 引用，导致即使无改动也会重编 release 版（LTO 约 4 分钟）；改为监听 `dist`、`src`、`crates` 与配置文件后，未改动构建 Windows 约 3 秒、Linux WSL 约 28 秒。
+- 修复本地 Android 构建找不到 APK 的问题：`Test-ApkAbi` 直接用 Rust 目标名拼 `lib/aarch64/`，实际 APK 内为 `lib/arm64-v8a/`；现按 ABI 目录映射校验，并确认 `android-debug` 一键构建可产出签名 APK（清理 Gradle 产物后约 50 秒）。
+- 修复 Android 增量构建仍打包旧 `liblanpipe_lib.so` / 旧资源的问题：每次 Android 构建前自动清理 Gradle 中间产物、APK 输出与 `jniLibs`（保留 `target\Android_*_target\` 与 `target\cache\` 编译缓存）。
+- 发布流水线加固：`windows-arm64` 作业（`windows-11-arm` runner）自动探测 Clang（搜索 PATH、LLVM 安装目录、Visual Studio 各版本与 hostedtoolcache，缺失时用 Chocolatey 安装 LLVM）以及 MSVC ARM64 与 Windows SDK 路径并注入编译环境；`android` 作业保留并上传构建日志，便于失败时排障；收尾作业在部分平台构建失败时仍会执行，统一回写 Release 说明并列出缺失资产。
 
 ### 新增
 
@@ -43,6 +47,10 @@
 - 网络层日志回调 `lanpipe_net::set_logger`，Android 日志写入应用外部私有目录，便于真机排障。
 - 兼容旧版 WebView：构建目标降到 Chrome 83，新增 `src/compat.ts` 兜底 `Element.replaceChildren` 与 `String.prototype.replaceAll`，启动失败时显示 `#boot-error` 面板（内核版本/UA/错误）；诊断页概览新增 WebView 版本行。
 - 系统分享接入：文件管理器「分享」列表可见 LanPipe，`ACTION_SEND`/`ACTION_SEND_MULTIPLE` 的文件先拷到应用缓存，再自动加入待发送区并切到发送页。
+- 多架构构建：`tools/package.ps1` 与 `build.bat` 新增 `windows-arm64`、`linux-arm64`、`android-x86-debug`、`android-x86-release` 命令；`tools/build-linux.sh`/`tools/build-linux.ps1` 支持 `ARCH=arm64`（`aarch64-unknown-linux-gnu` 交叉桌面端 + `aarch64-unknown-linux-musl` 静态 CLI）；产物统一输出到 `artifacts/`：`LanPipe_<ver>_arm64-windows.exe`、`LanPipe_<ver>_aarch64-linux`、`lanpipe-cli_<ver>_aarch64-linux`、`LanPipe_<ver>_x86_64-android[-debug].apk`。
+- `tools/package.ps1` 的 `windows-arm64` 会自动探测 MSVC ARM64 工具链、Windows SDK 与 Clang（LLVM 或 Android NDK 自带的 clang 均可），并设置 ring 所需的编译环境。
+- `release.yml`：Linux 作业改为 x64/arm64 矩阵；Android 作业同时构建并签名 arm64 与 x86_64 APK；新增 `windows-arm64` 作业（`windows-11-arm` runner，可选/非阻塞）。
+- 文档：README / INSTALL 补齐 ARM64（Windows / Linux）与 Android x86_64 产物、Linux 桌面运行时依赖（WebKitGTK 4.1 / GTK3）与交叉构建说明；新增 `tools/release-notes.mjs` 由本文件生成 Release 正文。
 
 ## [0.1.2] - 2026-11-27
 

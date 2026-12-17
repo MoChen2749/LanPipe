@@ -4,13 +4,15 @@
 
 .DESCRIPTION
     默认只清理轻量构建缓存（Vite 缓存、tools\__pycache__、gen\schemas），
-    不动 target\ 等需要长时间重建的目录；不删除源码、.git、.keys、锁文件，
-    也不删除 artifacts\ 目录本身。
+    不动 target\ 等需要长时间重建的目录（target\ 下是各平台编译缓存
+    target\<平台>_target\ 与共享缓存 target\cache\）；不删除源码、.git、.keys、
+    锁文件，也不删除 artifacts\ 目录本身。
 
     模式（可组合）：
       （默认）         清理轻量构建缓存：node_modules\.vite、.vite-temp、
                        tools\__pycache__、apps\desktop\src-tauri\gen\schemas
-      -All             清理全部构建缓存：在轻量缓存之外，再删 target\、
+      -All             清理全部构建缓存：在轻量缓存之外，再删整个 target\
+                       （含各平台编译缓存 target\<平台>_target\ 与 target\cache\）、
                        target-linux\、dist\、dist-linux\、dist-bin\ 以及
                        Tauri/Android 构建状态；会删依赖编译缓存，执行前请确认
                        没有 cargo / rustc / tauri 构建正在进行
@@ -46,7 +48,7 @@
     powershell -ExecutionPolicy Bypass -File tools\clean.ps1 -All -Artifacts
 
 .NOTES
-    本文件必须保存为 UTF-8 带 BOM，否则 Windows PowerShell 5.1 会把中文按 ANSI 解析。
+    本文件为 ANSI（GBK/CP936）编码 + CRLF；修改时请保持 ANSI（不要转成 UTF-8，尤其不要加 BOM）。
     本脚本绝不删除：.git、源码文件、Cargo.lock / package-lock.json 等锁文件、
     .keys\、artifacts\ 目录本身。
     删除 target\ 前请确认没有 cargo / rustc / tauri 构建正在进行。
@@ -224,7 +226,8 @@ function Get-CacheDirs {
         'apps\desktop\src-tauri\gen\android\app\build',
         'apps\desktop\src-tauri\gen\android\buildSrc\build',
         'apps\desktop\src-tauri\gen\android\buildSrc\.gradle',
-        'apps\desktop\src-tauri\gen\android\.kotlin'
+        'apps\desktop\src-tauri\gen\android\.kotlin',
+        'apps\desktop\src-tauri\gen\android\app\src\main\jniLibs'
     )
     if ($All) { return @($lightDirs) + @($heavyDirs) }
     return $lightDirs

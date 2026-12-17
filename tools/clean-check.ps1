@@ -79,6 +79,7 @@ $knownDirs = @(
     'apps/desktop/src-tauri/gen/android/buildSrc/build',
     'apps/desktop/src-tauri/gen/android/buildSrc/.gradle',
     'apps/desktop/src-tauri/gen/android/.kotlin',
+    'apps/desktop/src-tauri/gen/android/app/src/main/jniLibs',
     'node_modules/.vite',
     'node_modules/.vite-temp'
 )

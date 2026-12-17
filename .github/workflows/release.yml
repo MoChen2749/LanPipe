@@ -1,7 +1,11 @@
 name: Release
 
-# 推送 tag（例如 v0.1.3）触发：构建 Windows MSI + 独立 exe、Linux 桌面二进制 + 静态 CLI，
-# 签名并生成 latest.json，创建 GitHub Release。所有最终产物统一放在仓库根目录 artifacts\ 下。
+# 推送 tag（例如 v0.1.3）触发：构建 Windows x64 MSI + 独立 exe（含 Windows ARM64 exe）、
+# Linux x64/arm64 桌面二进制 + 静态 CLI、Android arm64/x86_64 APK，签名并生成 latest.json，
+# 创建 GitHub Release。所有最终产物统一放在仓库根目录 artifacts\ 下；构建缓存统一在
+# target/<平台>_target/ 与 target/cache/ 下。Release 正文由 tools/release-notes.mjs 从
+# CHANGELOG.md 生成，收尾作业负责清理 .idsig 并校验资产齐全。
+
 on:
   push:
     tags:
@@ -19,6 +23,7 @@ jobs:
     env:
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target/Windows_x86_64_target
     steps:
       - uses: actions/checkout@v4
         with:
@@ -61,17 +66,18 @@ jobs:
           $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
           cd apps/desktop/src-tauri
           npx --no-install tauri build --no-bundle
-          Remove-Item ../../../target/release/lanpipe_lib.dll -Force -ErrorAction SilentlyContinue
+          Remove-Item (Join-Path $env:CARGO_TARGET_DIR 'release/lanpipe_lib.dll') -Force -ErrorAction SilentlyContinue
           npx --no-install tauri bundle --bundles msi
 
       - name: 收集 Windows 产物
         shell: powershell
         run: |
           $version = "${{ github.ref_name }}".TrimStart("v")
+          $targetDir = $env:CARGO_TARGET_DIR
           New-Item -ItemType Directory -Force -Path artifacts | Out-Null
-          $msi = Get-ChildItem target/release/bundle/msi/*.msi | Select-Object -First 1
+          $msi = Get-ChildItem (Join-Path $targetDir 'release/bundle/msi/*.msi') | Select-Object -First 1
           Copy-Item $msi.FullName "artifacts/LanPipe_${version}_x64_zh-CN.msi"
-          Copy-Item target/release/lanpipe.exe "artifacts/LanPipe_${version}_x64-windows.exe"
+          Copy-Item (Join-Path $targetDir 'release/lanpipe.exe') "artifacts/LanPipe_${version}_x64-windows.exe"
 
       - name: 生成 latest.json
         shell: powershell
@@ -101,11 +107,16 @@ jobs:
           if ($raw[0] -eq [char]0xFEFF) { throw "latest.json 带 BOM" }
           Get-ChildItem artifacts | Select-Object Name, Length | Format-Table
 
+      - name: 生成 Release 说明
+        run: node tools/release-notes.mjs "${{ github.ref_name }}" --out release-notes.md
+
       - name: 创建 GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          overwrite_files: true
           name: LanPipe ${{ github.ref_name }}
-          generate_release_notes: true
+          body_path: release-notes.md
+          generate_release_notes: false
           files: artifacts/*
 
       - name: 上传构建产物
@@ -114,10 +125,13 @@ jobs:
           name: LanPipe-${{ github.ref_name }}
           path: artifacts/*
 
-  linux:
-    name: 构建 Linux 二进制
+  windows-arm64:
+    name: 构建 Windows ARM64 独立 exe
     if: github.event_name == 'push'
-    runs-on: ubuntu-22.04
+    continue-on-error: true
+    runs-on: windows-11-arm
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target/Windows_arm64_target
     steps:
       - uses: actions/checkout@v4
 
@@ -130,12 +144,177 @@ jobs:
       - name: 安装 Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: x86_64-unknown-linux-musl
+          targets: aarch64-pc-windows-msvc
 
       - name: Rust 缓存
         uses: swatinem/rust-cache@v2
         with:
-          key: linux-release
+          key: windows-arm64-release
+
+      - name: 检查 Clang
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $candidates = [System.Collections.Generic.List[string]]::new()
+          function Add-Candidate([string]$p) {
+            if ($p -and (Test-Path -LiteralPath $p -PathType Leaf)) { $candidates.Add($p) }
+          }
+          $cmd = Get-Command clang.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($cmd) { Add-Candidate $cmd.Source }
+          Write-Host "PATH clang: $($cmd.Source)"
+          $roots = @(
+            'C:\Program Files\LLVM', 'C:\Program Files (x86)\LLVM', 'C:\LLVM',
+            'C:\Program Files\Microsoft Visual Studio', 'C:\Program Files (x86)\Microsoft Visual Studio',
+            'C:\hostedtoolcache'
+          )
+          foreach ($root in $roots) {
+            if (Test-Path -LiteralPath $root) {
+              Get-ChildItem -LiteralPath $root -Filter clang.exe -Recurse -ErrorAction SilentlyContinue |
+                ForEach-Object { Add-Candidate $_.FullName }
+            }
+          }
+          if ($candidates.Count -eq 0) {
+            Write-Host '未找到 clang，尝试通过 Chocolatey 安装 LLVM'
+            & choco install llvm -y --no-progress 2>&1 | Select-Object -Last 10 | Out-Host
+            $cmd = Get-Command clang.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($cmd) { Add-Candidate $cmd.Source }
+            Add-Candidate 'C:\Program Files\LLVM\bin\clang.exe'
+          }
+          if ($candidates.Count -eq 0) {
+            Write-Host '::error::未找到 clang.exe（ring 在 Windows ARM64 上必须用 Clang 编译 C 代码）'
+            Write-Host "::error::PATH=$env:PATH"
+            Write-Host ("::error::Program Files: " + ((Get-ChildItem 'C:\Program Files' -Directory -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name) -join ', '))
+            Write-Host ("::error::VS: " + ((Get-ChildItem 'C:\Program Files\Microsoft Visual Studio' -Directory -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name) -join ', '))
+            exit 1
+          }
+          $clang = $candidates[0]
+          Write-Host "Clang: $clang"
+          Write-Host "::notice::Clang: $clang"
+          & $clang --version | Select-Object -First 2
+          $clangDir = Split-Path -Parent $clang
+          Add-Content -Path $env:GITHUB_ENV -Value "CC_aarch64_pc_windows_msvc=$clang"
+          $cxx = Join-Path $clangDir 'clang++.exe'
+          if (Test-Path -LiteralPath $cxx) { Add-Content -Path $env:GITHUB_ENV -Value "CXX_aarch64_pc_windows_msvc=$cxx" }
+          Add-Content -Path $env:GITHUB_ENV -Value "PATH=$clangDir;$env:PATH"
+          $msvcRoots = @()
+          foreach ($base in @('C:\Program Files\Microsoft Visual Studio', 'C:\Program Files (x86)\Microsoft Visual Studio')) {
+            if (Test-Path -LiteralPath $base) {
+              Get-ChildItem -LiteralPath $base -Directory -ErrorAction SilentlyContinue | ForEach-Object {
+                $msvc = Join-Path $_.FullName 'VC\Tools\MSVC'
+                if (Test-Path -LiteralPath $msvc) { $msvcRoots += $msvc }
+                Get-ChildItem -LiteralPath $_.FullName -Directory -ErrorAction SilentlyContinue | ForEach-Object {
+                  $nested = Join-Path $_.FullName 'VC\Tools\MSVC'
+                  if (Test-Path -LiteralPath $nested) { $msvcRoots += $nested }
+                }
+              }
+            }
+          }
+          $msvcDir = $null
+          foreach ($root in ($msvcRoots | Sort-Object -Unique)) {
+            $d = Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1
+            if ($d) { $msvcDir = $d.FullName; break }
+          }
+          $sdkDir = $null
+          $kitsRoot = 'C:\Program Files (x86)\Windows Kits\10\Include'
+          if (Test-Path -LiteralPath $kitsRoot) {
+            $sdk = Get-ChildItem -LiteralPath $kitsRoot -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^10\.' } | Sort-Object Name -Descending | Select-Object -First 1
+            if ($sdk) { $sdkDir = $sdk.FullName }
+          }
+          $ar = $null
+          foreach ($name in @('llvm-lib.exe', 'lib.exe')) {
+            $p = Join-Path $clangDir $name
+            if (Test-Path -LiteralPath $p) { $ar = $p; break }
+          }
+          if (-not $ar -and $msvcDir) {
+            $lib = Get-ChildItem -LiteralPath (Join-Path $msvcDir 'bin') -Recurse -Filter 'lib.exe' -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match '\\arm64\\' -or $_.FullName -match 'Hostarm64' } | Select-Object -First 1
+            if ($lib) { $ar = $lib.FullName }
+          }
+          if ($ar) { Add-Content -Path $env:GITHUB_ENV -Value "AR_aarch64_pc_windows_msvc=$ar" }
+          function Get-ShortPath([string]$p) {
+            try { $fso = New-Object -ComObject Scripting.FileSystemObject; return $fso.GetFolder($p).ShortPath } catch { return $p }
+          }
+          $incDirs = @()
+          if ($msvcDir) { $incDirs += (Join-Path $msvcDir 'include') }
+          if ($sdkDir) { $incDirs += @((Join-Path $sdkDir 'ucrt'), (Join-Path $sdkDir 'um'), (Join-Path $sdkDir 'shared')) }
+          $flags = @()
+          foreach ($d in $incDirs) { if (Test-Path -LiteralPath $d) { $flags += ('-isystem' + (Get-ShortPath $d)) } }
+          if ($flags.Count -gt 0) { Add-Content -Path $env:GITHUB_ENV -Value "CFLAGS_aarch64_pc_windows_msvc=$($flags -join ' ')" }
+          Write-Host "MSVC: $msvcDir"
+          Write-Host "SDK: $sdkDir"
+          Write-Host "AR: $ar"
+          Write-Host "::notice::MSVC=$msvcDir | SDK=$sdkDir | AR=$ar"
+
+      - name: 安装前端依赖
+        run: npm ci
+
+      - name: 构建前端
+        run: npm run build
+
+      - name: 构建 ARM64 exe
+        shell: powershell
+        run: |
+          $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
+          cargo build --release --features custom-protocol -p lanpipe --target aarch64-pc-windows-msvc
+
+      - name: 收集并发布 ARM64 产物
+        shell: powershell
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart("v")
+          $targetDir = $env:CARGO_TARGET_DIR
+          New-Item -ItemType Directory -Force -Path artifacts | Out-Null
+          Copy-Item (Join-Path $targetDir 'aarch64-pc-windows-msvc/release/lanpipe.exe') "artifacts/LanPipe_${version}_arm64-windows.exe"
+          Get-ChildItem artifacts | Select-Object Name, Length | Format-Table
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: LanPipe-windows-arm64-${{ github.ref_name }}
+          path: artifacts/*
+
+      - name: 生成 Release 说明
+        run: node tools/release-notes.mjs "${{ github.ref_name }}" --out release-notes.md
+
+      - name: 追加到 GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          overwrite_files: true
+          tag_name: ${{ github.ref_name }}
+          body_path: release-notes.md
+          generate_release_notes: false
+          files: artifacts/LanPipe_*_arm64-windows.exe
+
+  linux:
+    name: 构建 Linux 二进制（${{ matrix.arch }}）
+    if: github.event_name == 'push'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            abi: x86_64
+            runner: ubuntu-22.04
+          - arch: arm64
+            abi: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: 安装 Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.abi }}-unknown-linux-musl
+
+      - name: Rust 缓存
+        uses: swatinem/rust-cache@v2
+        with:
+          key: linux-release-${{ matrix.arch }}
 
       - name: 安装构建依赖
         run: |
@@ -143,7 +322,7 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev file dpkg-dev
 
       - name: 检查依赖
-        run: bash tools/build-linux.sh deps
+        run: ARCH=${{ matrix.arch }} bash tools/build-linux.sh deps
 
       - name: 安装前端依赖
         run: npm ci
@@ -152,32 +331,44 @@ jobs:
         run: npm run build
 
       - name: 构建桌面二进制
-        run: SKIP_FRONTEND=1 bash tools/build-linux.sh desktop
+        run: ARCH=${{ matrix.arch }} SKIP_FRONTEND=1 bash tools/build-linux.sh desktop
 
       - name: 构建静态 CLI
-        run: CLI_TARGET=x86_64-unknown-linux-musl SKIP_FRONTEND=1 bash tools/build-linux.sh cli
+        run: ARCH=${{ matrix.arch }} CLI_TARGET=${{ matrix.abi }}-unknown-linux-musl SKIP_FRONTEND=1 bash tools/build-linux.sh cli
 
       - name: 收集 Linux 产物
         run: |
           set -e
           version="${GITHUB_REF_NAME#v}"
           mkdir -p artifacts
-          cp dist-linux/lanpipe "artifacts/LanPipe_${version}_x86_64-linux"
-          cp dist-linux/lanpipe-cli "artifacts/lanpipe-cli_${version}_x86_64-linux"
+          if [ "${{ matrix.arch }}" = "arm64" ]; then
+            desktop=dist-linux/lanpipe-arm64
+            cli=dist-linux/lanpipe-cli-arm64
+          else
+            desktop=dist-linux/lanpipe
+            cli=dist-linux/lanpipe-cli
+          fi
+          cp "$desktop" "artifacts/LanPipe_${version}_${{ matrix.abi }}-linux"
+          cp "$cli" "artifacts/lanpipe-cli_${version}_${{ matrix.abi }}-linux"
           chmod +x artifacts/*
           file artifacts/*
+
+      - name: 生成 Release 说明
+        run: node tools/release-notes.mjs "${{ github.ref_name }}" --out release-notes.md
 
       - name: 创建 GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          overwrite_files: true
           tag_name: ${{ github.ref_name }}
+          body_path: release-notes.md
           generate_release_notes: false
           files: artifacts/*
 
       - name: 上传构建产物
         uses: actions/upload-artifact@v4
         with:
-          name: LanPipe-linux-${{ github.ref_name }}
+          name: LanPipe-linux-${{ matrix.arch }}-${{ github.ref_name }}
           path: artifacts/*
 
   android:
@@ -201,7 +392,7 @@ jobs:
       - name: 安装 Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android
+          targets: aarch64-linux-android, x86_64-linux-android
 
       - name: Rust 缓存
         uses: swatinem/rust-cache@v2
@@ -227,6 +418,7 @@ jobs:
           sdkmanager "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" "ndk;29.0.14206865"
           echo "NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+          rm -rf "$RUNNER_TEMP/cmdline" "$RUNNER_TEMP/cmdline-tools.zip"
 
       - name: 安装前端依赖
         run: npm ci
@@ -234,27 +426,60 @@ jobs:
       - name: 构建前端
         run: npm run build
 
-      - name: 构建 APK
-        working-directory: apps/desktop/src-tauri
-        run: npx --no-install tauri android build --apk -t aarch64
-
-      - name: 签名 APK
+      - name: 构建并签名 APK（arm64 + x86_64）
         run: |
-          set -e
+          set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
           bt="$ANDROID_HOME/build-tools/37.0.0"
           mkdir -p artifacts
-          src=$(find apps/desktop/src-tauri/gen/android/app/build/outputs/apk/universal/release -name "*.apk" | head -1)
-          test -n "$src"
-          "$bt/zipalign" -f 4 "$src" "$RUNNER_TEMP/lanpipe-aligned.apk"
-          "$bt/apksigner" sign --ks ci/android-debug.keystore --ks-pass pass:android --key-pass pass:android --ks-key-alias androiddebugkey --v4-signing-enabled false --out "artifacts/LanPipe_${version}_arm64-android.apk" "$RUNNER_TEMP/lanpipe-aligned.apk"
+          echo "== 磁盘空间 =="
+          df -h / "$RUNNER_TEMP" || true
+          for abi in aarch64 x86_64; do
+            if [ "$abi" = "aarch64" ]; then label=arm64; else label=x86_64; fi
+            echo "::group::构建 $abi（$label）"
+            df -h / || true
+            # 清掉 Gradle 中间产物与 jniLibs，避免增量构建复用旧 .so / 旧资源；Cargo 缓存不受影响
+            rm -rf apps/desktop/src-tauri/gen/android/app/build apps/desktop/src-tauri/gen/android/app/src/main/jniLibs
+            # 使用默认 target/ 目录：与 swatinem/rust-cache 的恢复路径一致，避免额外的编译缓存占用
+            set +e
+            (cd apps/desktop/src-tauri && npx --no-install tauri android build --apk -t "$abi") 2>&1 | tee "$RUNNER_TEMP/android-${label}.log"
+            rc=${PIPESTATUS[0]}
+            set -e
+            echo "::endgroup::"
+            if [ "$rc" -ne 0 ]; then
+              echo "构建 $abi 失败（退出码 $rc），日志见 $RUNNER_TEMP/android-${label}.log"
+              exit "$rc"
+            fi
+            src=$(find apps/desktop/src-tauri/gen/android/app/build/outputs/apk/universal/release -name "*.apk" | head -1)
+            test -n "$src"
+            "$bt/zipalign" -f 4 "$src" "$RUNNER_TEMP/lanpipe-aligned.apk"
+            "$bt/apksigner" sign --ks ci/android-debug.keystore --ks-pass pass:android --key-pass pass:android --ks-key-alias androiddebugkey --v4-signing-enabled false --out "artifacts/LanPipe_${version}_${label}-android.apk" "$RUNNER_TEMP/lanpipe-aligned.apk"
+          done
           ls -l artifacts
+          for f in artifacts/*.apk; do
+            echo "== $f"
+            unzip -l "$f" | grep -E "lib/(arm64-v8a|x86_64)/liblanpipe_lib.so" || true
+          done
+
+      - name: 上传 Android 构建日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: LanPipe-android-logs-${{ github.ref_name }}
+          path: ${{ runner.temp }}/android-*.log
+          if-no-files-found: ignore
+
+      - name: 生成 Release 说明
+        if: github.event_name == 'push'
+        run: node tools/release-notes.mjs "${{ github.ref_name }}" --out release-notes.md
 
       - name: 创建 GitHub Release
         if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
+          overwrite_files: true
           tag_name: ${{ github.ref_name }}
+          body_path: release-notes.md
           generate_release_notes: false
           files: artifacts/LanPipe_*.apk
 
@@ -263,3 +488,61 @@ jobs:
         with:
           name: LanPipe-android-${{ github.ref_name }}
           path: artifacts/*
+
+  finalize:
+    name: 收尾 Release
+    if: always() && github.event_name == 'push'
+    needs: [release, windows-arm64, linux, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 生成 Release 说明
+        run: node tools/release-notes.mjs "${{ github.ref_name }}" --out release-notes.md
+
+      - name: 清理 .idsig、统一说明并校验资产
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="${{ github.ref_name }}"
+          version="${tag#v}"
+          gh release edit "$tag" --notes-file release-notes.md
+          for name in $(gh release view "$tag" --json assets -q '.assets[].name'); do
+            case "$name" in
+              *.idsig)
+                echo "删除残留资产：$name"
+                gh release delete-asset "$tag" "$name" -y
+                ;;
+            esac
+          done
+          echo "== 当前 Release 资产 =="
+          gh release view "$tag" --json assets -q '.assets[] | "\(.name)  \(.size) bytes"'
+          required=(
+            "LanPipe_${version}_x64_zh-CN.msi"
+            "LanPipe_${version}_x64_zh-CN.msi.sig"
+            "LanPipe_${version}_x64-windows.exe"
+            "LanPipe_${version}_x86_64-linux"
+            "lanpipe-cli_${version}_x86_64-linux"
+            "LanPipe_${version}_aarch64-linux"
+            "lanpipe-cli_${version}_aarch64-linux"
+            "LanPipe_${version}_arm64-android.apk"
+            "LanPipe_${version}_x86_64-android.apk"
+            "latest.json"
+          )
+          names="$(gh release view "$tag" --json assets -q '.assets[].name')"
+          missing=0
+          for name in "${required[@]}"; do
+            if ! printf '%s\n' "$names" | grep -Fxq "$name"; then
+              echo "::error::缺少 Release 资产：$name"
+              missing=1
+            fi
+          done
+          if ! printf '%s\n' "$names" | grep -Fxq "LanPipe_${version}_arm64-windows.exe"; then
+            echo "::warning::未找到 Windows ARM64 产物 LanPipe_${version}_arm64-windows.exe（windows-arm64 作业可能失败，已按可选处理）"
+          fi
+          if [ "$missing" -ne 0 ]; then
+            echo "Release 资产校验失败"
+            exit 1
+          fi
+          echo "Release ${tag} 资产校验通过（说明已统一更新）"

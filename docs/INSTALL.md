@@ -118,31 +118,38 @@ Get-NetFirewallRule -DisplayName 'LanPipe*' | Format-Table Name, Enabled, Direct
 
 ## 2. Linux
 
-Linux 版提供两个**单文件二进制**（不提供 deb/AppImage 安装包）：桌面端 `LanPipe_vX.Y.Z_x86_64-linux` 与静态 CLI `lanpipe-cli_vX.Y.Z_x86_64-linux`，均从 Release 下载。
+Linux 版提供四个**单文件二进制**（不提供 deb/AppImage 安装包）：桌面端 `LanPipe_<version>_x86_64-linux` / `LanPipe_<version>_aarch64-linux`，静态 CLI `lanpipe-cli_<version>_x86_64-linux` / `lanpipe-cli_<version>_aarch64-linux`，均从 Release 下载。桌面端是 GLIBC 动态链接，运行前必须安装系统 WebKitGTK / GTK（见 §2.2）；CLI 是静态 musl 二进制，不依赖任何系统库。
 
 构建脚本：`tools/build-linux.sh`（原生 Linux、WSL、容器、CI 通用）。
 
 ```bash
-bash tools/build-linux.sh deps      # 检查工具链与系统库
+bash tools/build-linux.sh deps      # 检查工具链与系统库（ARCH=arm64 检查交叉依赖）
 bash tools/build-linux.sh cli       # 静态 CLI -> dist-linux/lanpipe-cli
 bash tools/build-linux.sh desktop   # 桌面二进制 -> dist-linux/lanpipe
+ARCH=arm64 bash tools/build-linux.sh cli      # ARM64 静态 CLI -> dist-linux/lanpipe-cli-arm64
+ARCH=arm64 bash tools/build-linux.sh desktop  # ARM64 桌面交叉构建 -> dist-linux/lanpipe-arm64
 ```
 
 在 Windows 上可用 `tools/build-linux.ps1`：`cli` 直接交叉编译静态 CLI（rust 自带 lld，不需要 WSL）；`desktop`/`deps` 通过 WSL 执行。
 
 ```powershell
 powershell -File tools/build-linux.ps1 -Command cli
+powershell -File tools/build-linux.ps1 -Command cli -Arch arm64
 powershell -File tools/build-linux.ps1 -Command desktop -Distro lanpipe-build
+powershell -File tools/build-linux.ps1 -Command desktop -Arch arm64 -Distro lanpipe-build
 ```
+
+Linux 构建的 Cargo 编译缓存位于 `target/Linux_x86_64_target/` 或 `target/Linux_arm64_target/`，Cargo 注册表缓存位于 `target/cache/cargo-home/`（WSL 构建同样写回项目 `target/`）；最终产物输出到 `dist-linux/`，由 `tools/package.ps1` 复制到 `artifacts/`。
 
 ### 2.1 命令行版
 
-静态二进制，可直接拷到任意 x86-64 Linux（musl，无 glibc 版本要求）：
+静态二进制（musl），x86_64 与 ARM64 均可直接拷到任意对应架构 Linux（无 glibc 版本要求）：
 
 ```bash
-chmod +x lanpipe-cli_v0.1.3_x86_64-linux
-./lanpipe-cli_v0.1.3_x86_64-linux recv --dest /data/inbox --name build-node
-./lanpipe-cli_v0.1.3_x86_64-linux send 192.168.1.5:53311 /data/out --streams 4
+chmod +x lanpipe-cli_0.1.3_x86_64-linux lanpipe-cli_0.1.3_aarch64-linux
+./lanpipe-cli_0.1.3_x86_64-linux recv --dest /data/inbox --name build-node
+./lanpipe-cli_0.1.3_x86_64-linux send 192.168.1.5:53311 /data/out --streams 4
+./lanpipe-cli_0.1.3_aarch64-linux recv --dest /data/inbox --name arm-node
 ```
 
 从源码构建：
@@ -163,10 +170,25 @@ CLI_TARGET=x86_64-unknown-linux-musl bash tools/build-linux.sh cli
 发布形态为单文件二进制，运行时依赖系统的 GTK3 / WebKitGTK 4.1 等库（与 Tauri 应用一致）：
 
 ```bash
-sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0 libayatana-appindicator3-1 librsvg2-2
-chmod +x LanPipe_v0.1.3_x86_64-linux
-./LanPipe_v0.1.3_x86_64-linux
+sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0 libayatana-appindicator3-1 libsoup-3.0-0 librsvg2-2
+chmod +x LanPipe_0.1.3_x86_64-linux        # 或 LanPipe_0.1.3_aarch64-linux
+./LanPipe_0.1.3_x86_64-linux
 ```
+
+如果启动时报 `error while loading shared libraries: libwebkit2gtk-4.1.so.0: cannot open shared object file`，就是缺少上面的系统运行时库：先执行 `sudo apt update` 再安装；可用 `ldd ./LanPipe_0.1.3_aarch64-linux | grep 'not found'` 检查还缺哪些库。`libwebkit2gtk-4.1-0` 在 Debian 12+、Ubuntu 22.04+（universe）均有 amd64/arm64 包。
+
+其他发行版的运行时依赖：
+
+```bash
+# Fedora / RHEL 系
+sudo dnf install webkit2gtk4.1 gtk3 libsoup3 libappindicator-gtk3 librsvg2
+# Arch 系
+sudo pacman -S webkit2gtk-4.1 gtk3 libsoup3 libayatana-appindicator librsvg
+# 中文字体（任一发行版）
+sudo apt install fonts-noto-cjk        # 或 dnf install google-noto-sans-cjk-fonts
+```
+
+没有桌面环境（或不想装 WebKitGTK）时，直接使用静态 CLI 即可，无需任何系统库。
 
 若界面中文显示为方块，安装中文字体：`sudo apt install fonts-noto-cjk`。
 
@@ -179,9 +201,24 @@ npm ci
 bash tools/build-linux.sh desktop
 ```
 
+ARM64 交叉构建（在 x86_64 Linux/WSL 上）：
+
+```bash
+sudo dpkg --add-architecture arm64
+sudo apt update
+sudo apt install gcc-aarch64-linux-gnu g++-aarch64-linux-gnu libc6-dev-arm64-cross \
+  libwebkit2gtk-4.1-dev:arm64 libgtk-3-dev:arm64 libjavascriptcoregtk-4.1-dev:arm64 \
+  libsoup-3.0-dev:arm64 libayatana-appindicator3-dev:arm64 librsvg2-dev:arm64 libxdo-dev:arm64
+rustup target add aarch64-unknown-linux-gnu
+ARCH=arm64 bash tools/build-linux.sh deps
+ARCH=arm64 bash tools/build-linux.sh desktop
+```
+
+注意：`amd64` 与 `arm64` 的 `libwebkit2gtk-4.1-dev` / `libayatana-appindicator3-dev` 在同一个系统里互斥（`.pc` 文件同名），切换架构需重装对应架构的开发包；`deps` 输出会给出对应命令。
+
 注意：
 
-- 已验证：WSL2 Ubuntu 24.04 下构建成功并在 WSLg 中启动，中文渲染正常（`docs/screenshots/linux-wslg.png`）；原生 Linux 桌面机未验证；
+- 已验证：WSL2 Ubuntu 24.04 下构建成功并在 WSLg 中启动，中文渲染正常（`docs/screenshots/linux-wslg.png`）；原生 Linux 桌面机未验证；ARM64 桌面已交叉构建（ELF aarch64），尚未在 ARM 设备上运行验证；
 - 材质：Mica/Acrylic 为 Windows 实现，Linux 走普通 GTK 窗口；
 - 二进制不会自动注册桌面项、托盘图标依赖桌面环境的 AppIndicator 支持。
 
@@ -261,20 +298,24 @@ powershell -File tools\package.ps1 -Bundles all -Clean   # 全部产物并先清
 | --- | --- |
 | Windows MSI | `LanPipe_<version>_x64_zh-CN.msi` |
 | 更新签名 | `LanPipe_<version>_x64_zh-CN.msi.sig` |
-| Windows 独立 exe | `LanPipe_<version>_x64-windows.exe` |
-| Linux 桌面二进制 | `LanPipe_<version>_x86_64-linux` |
-| Linux 静态 CLI | `lanpipe-cli_<version>_x86_64-linux` |
-| Android APK | `LanPipe_<version>_arm64-android-debug.apk` |
+| Windows 独立 exe | `LanPipe_<version>_x64-windows.exe` / `LanPipe_<version>_arm64-windows.exe` |
+| Linux 桌面二进制 | `LanPipe_<version>_x86_64-linux` / `LanPipe_<version>_aarch64-linux` |
+| Linux 静态 CLI | `lanpipe-cli_<version>_x86_64-linux` / `lanpipe-cli_<version>_aarch64-linux` |
+| Android APK | `LanPipe_<version>_arm64-android*.apk` / `LanPipe_<version>_x86_64-android*.apk` |
 | 更新清单 | `latest.json` |
 
-也可以分步手工构建（中间产物仍在 `target/release/bundle/msi/`、`dist-linux/`）：
+构建缓存统一在项目 `target/` 下：`target/Windows_x86_64_target/`、`target/Windows_arm64_target/`、`target/Linux_x86_64_target/`、`target/Linux_arm64_target/`、`target/Android_arm64_target/`、`target/Android_x86_64_target/`，共享缓存（Cargo 注册表、Gradle、Android SDK 用户目录、临时文件）在 `target/cache/`。`build.bat clean` 默认只清产物、旧布局残留与 Android 增量产物并保留上述缓存，`clean -All` 才全部删除；各命令会自动设置 `CARGO_TARGET_DIR`、`CARGO_HOME` 等环境变量。
+
+也可以分步手工构建（脚本构建时中间产物在 `target/Windows_x86_64_target/release/bundle/msi/`、`target/Windows_x86_64_target/release/lanpipe.exe`、`dist-linux/`；手工直接执行 cargo/tauri 且未设置 `CARGO_TARGET_DIR` 时仍输出到默认 `target/release/`）：
 
 ```powershell
 npm run build
+$env:CARGO_TARGET_DIR = 'target\Windows_x86_64_target'
+$env:CARGO_HOME = 'target\cache\cargo-home'
 cd apps/desktop/src-tauri
-npx tauri build --bundles msi          # MSI -> target/release/bundle/msi/
+npx tauri build --bundles msi          # MSI -> $env:CARGO_TARGET_DIR\release\bundle\msi\
 cd ../..
-cargo build --release --features custom-protocol -p lanpipe   # 独立 exe -> target/release/lanpipe.exe
+cargo build --release --features custom-protocol -p lanpipe   # 独立 exe -> $env:CARGO_TARGET_DIR\release\lanpipe.exe
 ```
 
 Linux 二进制（原生 Linux，或在 Windows 上经 `tools/build-linux.ps1` 走 WSL）：
@@ -386,10 +427,11 @@ Get-Content "$env:TEMP\LanPipe\lanpipe.log" -Tail 200
 | Windows 独立 exe | 已验证 |
 | Windows 防火墙一键放行 | 已验证（`profile=any`） |
 | 25 GB / 43,594 文件传输（Windows ↔ WSL2） | 已验证 |
-| Linux CLI 构建与传输 | 已在 WSL2 Ubuntu 24.04 验证 |
-| Linux 桌面端构建与运行（WSLg） | 已构建、启动、截图验证中文 |
+| Linux CLI 构建与传输 | 已在 WSL2 Ubuntu 24.04 验证（x86_64 与 ARM64 均构建通过） |
+| Linux 桌面端构建与运行（WSLg） | x86_64 已构建、启动、截图验证中文；ARM64 已交叉构建 |
+| Linux ARM64 / Windows ARM64 产物运行 | 未在 ARM 设备验证 |
+| Android x86_64 构建 | 已构建并通过 ABI 校验；模拟器未单独运行验证 |
 | macOS 构建与运行 | 未验证 |
-| Windows ARM64 构建产物运行 | 未验证 |
 | NSIS 静默安装 | 未通过，待查 |
 | 自动更新 | 已发布 v0.1.0/v0.1.1，检测与升级安装实测通过；自动下载安装未实现 |
 | 真实物理 1 GbE / 2.5 GbE 吞吐 | 未验证 |

@@ -1,24 +1,41 @@
 <#
 .SYNOPSIS
-    LanPipe Linux 构建辅助脚本。
+    LanPipe Linux 构建辅助脚本（x64 / arm64）。
 
 .DESCRIPTION
     cli     在 Windows 上用 rust-lld + musl 交叉编译静态 Linux CLI（不需要 WSL）。
-    desktop 在 WSL 中构建 Linux 桌面二进制（需要已安装 WSL 发行版）。
+    desktop 在 WSL 中构建 Linux 桌面二进制（需要已安装 WSL 发行版；arm64 为交叉编译，需要 arm64 工具链）。
     bundle  先 cli 再 desktop。
-    deps    在 WSL 中安装构建依赖。
+    deps    在 WSL 中检查构建依赖（-Arch arm64 检查 arm64 交叉依赖）。
+
+    参数：
+        -Arch x64     目标架构 x64（默认）或 arm64
+        -Distro <名>  指定 WSL 发行版（默认自动选择 Ubuntu/lanpipe）
+
+    产物（dist-linux\）：
+        x64   : lanpipe-cli、lanpipe
+        arm64 : lanpipe-cli-arm64、lanpipe-arm64
+
+    编译缓存（与 Windows 构建统一在项目 target\ 下；WSL 内直接读写该目录）：
+        x64   : target\Linux_x86_64_target\（CLI 交叉与 WSL 桌面共用）
+        arm64 : target\Linux_arm64_target\
+        共享缓存：target\cache\（WSL 构建脚本等临时文件）
 
     退出码约定：
         0  成功
         1  构建失败
         3  WSL 不可用（未安装 wsl.exe，或没有可用的 Ubuntu/lanpipe 发行版）
 
-    本文件必须保存为 UTF-8 带 BOM，否则 Windows PowerShell 5.1 会把中文按 ANSI 解析。
+    本文件为 ANSI（GBK/CP936）编码 + CRLF；修改时请保持 ANSI（不要转成 UTF-8，尤其不要加 BOM），
+    否则 Windows PowerShell 5.1 会把中文按 ANSI 解析而报错。
 #>
 [CmdletBinding()]
 param(
     [ValidateSet('cli', 'desktop', 'bundle', 'deps')]
     [string]$Command = 'cli',
+
+    [ValidateSet('x64', 'arm64')]
+    [string]$Arch = 'x64',
 
     [string]$Distro = ''
 )
@@ -35,6 +52,30 @@ $script:RustcExe = ''
 $script:CargoExe = ''
 $script:RustupExe = ''
 $script:WslExe = ''
+
+$script:ArchName = $Arch.Trim().ToLowerInvariant()
+if ($script:ArchName -eq 'arm64') {
+    $script:OutSuffix = '-arm64'
+    $script:ExpectedMachine = 0xB7
+    $script:ExpectedMachineName = 'AArch64'
+    $script:CliTarget = 'aarch64-unknown-linux-musl'
+    $script:LinkerEnv = 'CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER'
+    $script:WslArchPrefix = 'ARCH=arm64 '
+    $script:ElfArchName = 'aarch64'
+    $script:PlatformTargetName = 'Linux_arm64'
+} else {
+    $script:OutSuffix = ''
+    $script:ExpectedMachine = 0x3E
+    $script:ExpectedMachineName = 'x86-64'
+    $script:CliTarget = 'x86_64-unknown-linux-musl'
+    $script:LinkerEnv = 'CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER'
+    $script:WslArchPrefix = ''
+    $script:ElfArchName = 'x86-64'
+    $script:PlatformTargetName = 'Linux_x86_64'
+}
+$script:TargetRoot = Join-Path $script:Root 'target'
+$script:CacheRoot = Join-Path $script:TargetRoot 'cache'
+$script:TargetDir = Join-Path $script:TargetRoot ($script:PlatformTargetName + '_target')
 
 function Write-Title([string]$text) {
     Write-Host ''
@@ -65,6 +106,11 @@ function Initialize-Toolchain {
     $script:CargoExe = Resolve-Tool 'cargo.exe' 'cargo' @((Join-Path $cargoBin 'cargo.exe'))
     $script:RustcExe = Resolve-Tool 'rustc.exe' 'rustc' @((Join-Path $cargoBin 'rustc.exe'))
     $script:RustupExe = Resolve-Tool 'rustup.exe' 'rustup' @((Join-Path $cargoBin 'rustup.exe'))
+    # Cargo 的 crate 索引/源码缓存统一到项目 target\cache\cargo-home（与 package.ps1 一致）
+    $cargoHome = Join-Path $script:CacheRoot 'cargo-home'
+    if (-not (Test-Path -LiteralPath $cargoHome)) { New-Item -ItemType Directory -Force -Path $cargoHome | Out-Null }
+    $env:CARGO_HOME = $cargoHome
+    Write-Detail ('Cargo 缓存：' + $cargoHome)
 
     $versionInfo = & $script:RustcExe -vV 2>&1
     $hostLine = @($versionInfo | Where-Object { $_ -match '^host:\s*(\S+)' }) | Select-Object -First 1
@@ -73,53 +119,86 @@ function Initialize-Toolchain {
     Write-Detail ('rustc host：' + $script:HostTriple)
 }
 
-function Build-Cli {
-    Initialize-Toolchain
-    $target = 'x86_64-unknown-linux-musl'
-    Write-Title ('交叉编译 Linux 静态 CLI（' + $target + '）')
-
-    $installed = @(& $script:RustupExe target list --installed 2>&1 | ForEach-Object { ([string]$_).Trim() })
-    if ($installed -notcontains $target) {
-        Write-Notice ('rustup 未安装 target ' + $target + '，尝试自动安装 ...')
-        & $script:RustupExe target add $target
-        if ($LASTEXITCODE -ne 0) { throw ('rustup target add ' + $target + ' 失败。') }
-    }
-
+function Get-Sysroot {
     $sysroot = (& $script:RustcExe --print sysroot 2>&1 | Out-String).Trim()
     if (-not $sysroot) { throw '无法获取 rustc sysroot。' }
+    return $sysroot
+}
+
+function Test-RustTarget([string]$target) {
+    $libDir = Join-Path (Get-Sysroot) ('lib\rustlib\' + $target + '\lib')
+    if (-not (Test-Path -LiteralPath $libDir)) { return $false }
+    $std = Get-ChildItem -LiteralPath $libDir -Filter 'libstd*.rlib' -File -ErrorAction SilentlyContinue | Select-Object -First 1
+    return ($null -ne $std)
+}
+
+function Ensure-RustTarget([string]$target) {
+    if (Test-RustTarget $target) { return }
+    Write-Notice ('rustup 未安装 target ' + $target + '，尝试自动安装 ...')
+    & $script:RustupExe target add $target
+    if ($LASTEXITCODE -ne 0 -or -not (Test-RustTarget $target)) {
+        throw ('缺少 Rust target ' + $target + '：请执行 `rustup target add ' + $target + '` 后重试（网络受限时可设置 RUSTUP_DIST_SERVER 使用镜像）。')
+    }
+}
+
+function Assert-ElfMachine([string]$path) {
+    $bytes = [System.IO.File]::ReadAllBytes($path)
+    if ($bytes.Length -lt 20 -or $bytes[0] -ne 0x7F -or $bytes[1] -ne 0x45 -or $bytes[2] -ne 0x4C -or $bytes[3] -ne 0x46) {
+        throw ('产物不是 ELF 文件：' + $path)
+    }
+    $machine = [int]$bytes[18] + ([int]$bytes[19] * 256)
+    if ($machine -ne $script:ExpectedMachine) {
+        throw ('产物架构不符：期望 ' + $script:ExpectedMachineName + '（e_machine=0x' + $script:ExpectedMachine.ToString('X2') + '），实际 e_machine=0x' + $machine.ToString('X2') + '：' + $path)
+    }
+}
+
+function Build-Cli {
+    Initialize-Toolchain
+    $target = $script:CliTarget
+    Write-Title ('交叉编译 Linux 静态 CLI（' + $target + '，ARCH=' + $script:ArchName + '）')
+
+    Ensure-RustTarget $target
+
+    $sysroot = Get-Sysroot
     $lld = Join-Path $sysroot ('lib\rustlib\' + $script:HostTriple + '\bin\rust-lld.exe')
     if (-not (Test-Path -LiteralPath $lld)) {
         throw ('未找到 rust-lld：' + $lld + '。请确认 Rust stable 工具链完整（rustup component add llvm-tools）。')
     }
     Write-Detail ('rust-lld：' + $lld)
 
-    $savedLinker = $env:CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER
+    $savedLinker = [Environment]::GetEnvironmentVariable($script:LinkerEnv)
     $savedRustFlags = $env:RUSTFLAGS
+    $savedTargetDir = $env:CARGO_TARGET_DIR
     try {
-        $env:CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER = $lld
+        Set-Item -Path ('Env:' + $script:LinkerEnv) -Value $lld
         $env:RUSTFLAGS = '-C link-self-contained=yes -C linker-flavor=ld.lld'
+        $env:CARGO_TARGET_DIR = $script:TargetDir
+        Write-Detail ('编译缓存：' + $script:TargetDir)
         & $script:CargoExe build -p lanpipe-cli --release --target $target
         $code = $LASTEXITCODE
     } finally {
-        $env:CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER = $savedLinker
+        if ($null -eq $savedLinker) {
+            Remove-Item -Path ('Env:' + $script:LinkerEnv) -ErrorAction SilentlyContinue
+        } else {
+            Set-Item -Path ('Env:' + $script:LinkerEnv) -Value $savedLinker
+        }
         $env:RUSTFLAGS = $savedRustFlags
+        $env:CARGO_TARGET_DIR = $savedTargetDir
     }
     if ($code -ne 0) { throw ('cargo build --target ' + $target + ' 失败（退出码 ' + $code + '）。') }
 
-    $binary = Join-Path $script:Root ('target\' + $target + '\release\lanpipe-cli')
+    $binary = Join-Path $script:TargetDir ($target + '\release\lanpipe-cli')
     if (-not (Test-Path -LiteralPath $binary)) { throw ('未找到交叉编译产物：' + $binary) }
-    $bytes = [System.IO.File]::ReadAllBytes($binary)
-    if ($bytes.Length -lt 4 -or $bytes[0] -ne 0x7F -or $bytes[1] -ne 0x45 -or $bytes[2] -ne 0x4C -or $bytes[3] -ne 0x46) {
-        throw ('产物不是 ELF 文件：' + $binary)
-    }
+    Assert-ElfMachine $binary
 
     $outDir = Join-Path $script:Root 'dist-linux'
     if (-not (Test-Path -LiteralPath $outDir)) { New-Item -ItemType Directory -Force -Path $outDir | Out-Null }
-    $dest = Join-Path $outDir 'lanpipe-cli'
+    $outName = 'lanpipe-cli' + $script:OutSuffix
+    $dest = Join-Path $outDir $outName
     Copy-Item -LiteralPath $binary -Destination $dest -Force
     $size = (Get-Item -LiteralPath $dest).Length
     $sha = (Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash.ToLowerInvariant()
-    Write-Host ('[产物] dist-linux\lanpipe-cli') -ForegroundColor White
+    Write-Host ('[产物] dist-linux\' + $outName) -ForegroundColor White
     Write-Host ('       大小：{0:N0} 字节（{1}）' -f $size, (Format-Size $size)) -ForegroundColor Gray
     Write-Host ('       SHA256：' + $sha) -ForegroundColor Yellow
 }
@@ -187,12 +266,15 @@ DST="__DST__"
 OUT="__OUT__"
 mkdir -p "$DST" "$OUT"
 rsync -a --delete \
-  --exclude target --exclude target-linux --exclude node_modules \
+  --exclude target --exclude target-linux --exclude target-arm64 --exclude node_modules \
   --exclude dist-bin --exclude dist-linux --exclude artifacts \
   --exclude .git --exclude '*.log' \
+  --exclude 'apps/desktop/src-tauri/gen/android' \
   "$SRC/" "$DST/"
 cd "$DST"
-if [ ! -d node_modules ] || [ package-lock.json -nt node_modules/.package-lock.json ]; then
+if [ "${SKIP_FRONTEND:-0}" = "1" ]; then
+  :
+elif [ ! -d node_modules ] || [ package-lock.json -nt node_modules/.package-lock.json ]; then
   npm ci
 fi
 __COMMAND__
@@ -212,9 +294,9 @@ fi
     $scriptBody = $scriptBody.Replace('__COMMAND__', $bashCommand)
     $scriptBody = $scriptBody.Replace("`r`n", "`n")
 
-    $targetDir = Join-Path $script:Root 'target'
-    if (-not (Test-Path -LiteralPath $targetDir)) { New-Item -ItemType Directory -Force -Path $targetDir | Out-Null }
-    $shPath = Join-Path $targetDir 'wsl-build.sh'
+    $tmpDir = Join-Path $script:CacheRoot 'tmp'
+    if (-not (Test-Path -LiteralPath $tmpDir)) { New-Item -ItemType Directory -Force -Path $tmpDir | Out-Null }
+    $shPath = Join-Path $tmpDir 'wsl-build.sh'
     [System.IO.File]::WriteAllText($shPath, $scriptBody, (New-Object System.Text.UTF8Encoding($false)))
     $shWsl = ConvertTo-WslPath $shPath
 
@@ -232,23 +314,31 @@ fi
 
 function Build-Desktop {
     $distro = Assert-WslDistro
-    Write-Title ('在 WSL（' + $distro + '）中构建 Linux 桌面二进制')
-    Invoke-InWsl $distro 'bash tools/build-linux.sh desktop'
-    $binary = Join-Path $script:Root 'dist-linux\lanpipe'
+    Write-Title ('在 WSL（' + $distro + '）中构建 Linux 桌面二进制（ARCH=' + $script:ArchName + '）')
+    $wslTargetDir = ConvertTo-WslPath $script:TargetDir
+    $wslCargoHome = ConvertTo-WslPath (Join-Path $script:CacheRoot 'cargo-home')
+    $skipFrontend = if (Test-Path -LiteralPath (Join-Path $script:Root 'dist\index.html')) { 'SKIP_FRONTEND=1 ' } else { '' }
+    Write-Detail ('WSL 编译缓存：' + $wslTargetDir)
+    Write-Detail ('WSL Cargo 缓存：' + $wslCargoHome)
+    Invoke-InWsl $distro ($script:WslArchPrefix + 'CARGO_HOME="' + $wslCargoHome + '" CARGO_TARGET_DIR="' + $wslTargetDir + '" ' + $skipFrontend + 'bash tools/build-linux.sh desktop')
+    $outName = 'lanpipe' + $script:OutSuffix
+    $binary = Join-Path $script:Root ('dist-linux\' + $outName)
     if (-not (Test-Path -LiteralPath $binary)) {
-        throw ('WSL 构建结束，但未找到 Linux 桌面二进制：' + $binary)
+        $hint = if ($script:ArchName -eq 'arm64') { '（arm64 交叉编译前先执行 tools\build-linux.ps1 -Command deps -Arch arm64 检查依赖）' } else { '' }
+        throw ('WSL 构建结束，但未找到 Linux 桌面二进制：' + $binary + $hint)
     }
+    Assert-ElfMachine $binary
     $size = (Get-Item -LiteralPath $binary).Length
     $sha = (Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash.ToLowerInvariant()
-    Write-Host ('[产物] dist-linux\lanpipe') -ForegroundColor White
+    Write-Host ('[产物] dist-linux\' + $outName) -ForegroundColor White
     Write-Host ('       大小：{0:N0} 字节（{1}）' -f $size, (Format-Size $size)) -ForegroundColor Gray
     Write-Host ('       SHA256：' + $sha) -ForegroundColor Yellow
 }
 
 function Install-WslDeps {
     $distro = Assert-WslDistro
-    Write-Title ('在 WSL（' + $distro + '）中安装构建依赖')
-    Invoke-InWsl $distro 'bash tools/build-linux.sh deps'
+    Write-Title ('在 WSL（' + $distro + '）中检查构建依赖（ARCH=' + $script:ArchName + '）')
+    Invoke-InWsl $distro ($script:WslArchPrefix + 'bash tools/build-linux.sh deps')
 }
 
 try {

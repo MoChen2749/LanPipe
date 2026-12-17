@@ -19,6 +19,7 @@
 /apps/desktop/src-tauri/gen/android/.tauri/
 /apps/desktop/src-tauri/gen/android/tauri.settings.gradle
 /apps/desktop/src-tauri/gen/android/app/src/main/assets/
+/apps/desktop/src-tauri/gen/android/app/src/main/jniLibs/
 
 # 构建缓存中间目录
 /target/tmp/
