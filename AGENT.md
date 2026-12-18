@@ -1373,3 +1373,41 @@ ot_required），诊断页新增「本地网络权限」行：已授予 / 未授
 - `android-x86-debug`：205.6s，产物 `artifacts\LanPipe_0.1.3_x86_64-android-debug.apk`（183,390,702 B，SHA256 `4d871448…6c9a`，APK 内仅 `lib/x86_64/liblanpipe_lib.so`），V3 签名校验通过。
 - 本地 APK 路径说明：`tauri android build --apk --target <abi>` 产出 `gen\android\app\build\outputs\apk\universal\{debug,release}\`（单 ABI 的 universal 包），与 CI 一致。
 - `release.yml` YAML 校验通过（jobs: release/windows-arm64/linux/android/finalize）；`release-notes.mjs` 渲染 `0.1.3` 正文通过；最终运行 50153378319 全部作业成功并完成 Release 校验（详见上文「CI 重发布运行与修复记录」）。
+
+### 16.41 Linux 桌面（Wayland / Denial ARM）窗口不显示修复（2026-12-18）
+
+**用户反馈**：Linux ARM 设备（NVIDIA Tegra 平板 + Denial 合成器，DSI-1 1800x2880@2 → 逻辑 1152x720）运行 Linux 桌面二进制时「命令行无回显、无界面」。
+
+**日志分析（`C:\Users\Administrator\Downloads\log (3).txt`，193 行 `WAYLAND_DEBUG` 客户端跟踪，14:18:53.949–14:18:54.256）**
+- 14:18:54.137–.138：`wl_surface#28` → `xdg_surface#29` → `xdg_toplevel#30`（`set_title("LanPipe")`、`set_app_id("LanPipe")`）→ 一次不带 buffer 的 `wl_surface#28.commit()`。
+- 之后只有客户端发出的 WebKitGTK/Mesa EGL/DMABUF 探测（`wl_surface#31`、`wl_display#1` 的 Mesa EGL display queue `get_registry`、`wp_presentation`、dmabuf feedback、`wl_surface#36` 创建/销毁），14:18:54.256 最后一条为 Default Queue 的 `get_registry(wl_registry#37)`，日志到此结束。
+- **没有** `xdg_surface#29.configure` → `ack_configure` → attach buffer → 再次 commit；即窗口从未 mapped，合成器没有可显示的内容。
+
+**原因判断**
+- LanPipe 是 Tauri v2 + GTK3/WebKitGTK，xdg-shell 序列由 GDK/GTK 产生，程序并未手写协议；缺少 `configure` 不是「没注册回调」——`configure` 由 GTK 主循环派发并驱动后续 ack/attach，因此更可能是窗口对象创建后约 0.1 s 内进程卡死/崩溃在 WebKitGTK 的 EGL/DMABUF 初始化，主循环来不及处理 `configure`，与「无回显无界面」现象吻合（用户转来的分析只覆盖了协议现象，没有覆盖为什么没有 configure）。
+- 两个高概率触发点：① ARM/NVIDIA/自研合成器（Denial 为 Smithay + Flutter）上 WebKitGTK 的 DMABUF/加速合成路径（Tauri 官方 Linux 图形排查首推 `WEBKIT_DISABLE_DMABUF_RENDERER=1`，NVIDIA 环境常见）；② `desktop_setup` 在 `setup` 钩子内、GTK 主循环开始前同步创建 libappindicator 托盘（GTK 菜单）与窗口并执行 `apply_backdrop`，任一阻塞都会卡住建窗流程。
+- 次要问题：Linux 上沿用 Windows 的 `transparent(true)`（RGBA visual）没有材质可透出，却会放大合成兼容问题；自定义 panic hook 吞掉默认输出且只写 `/tmp/LanPipe/lanpipe.log`，导致终端「无回显」。
+
+**修复（`apps/desktop/src-tauri/src/lib.rs`）**
+- 新增 Linux 启动环境准备 `prepare_linux_environment()`（在创建 tokio 运行时与 GTK/WebKit 初始化前执行）：
+  - 默认 `WEBKIT_DISABLE_DMABUF_RENDERER=1`；`LANPIPE_LINUX_DMABUF=1` 可恢复。
+  - `linux_prefers_software_gl()` 命中 NVIDIA/Tegra（`/sys/module/nvidia`、`/sys/module/nvgpu`、`/proc/driver/nvidia/version`、`/sys/module/tegra_drm`）或 Denial 合成器（`XDG_CURRENT_DESKTOP`/`XDG_SESSION_DESKTOP` 含 `denial`）时设 `WEBKIT_DISABLE_COMPOSITING_MODE=1`；`LANPIPE_LINUX_GL=1` 强制保留 GL，`LANPIPE_LINUX_SOFTWARE=1` 强制软件合成。
+  - `LANPIPE_GDK_BACKEND=x11` 透传给 `GDK_BACKEND`（强制 XWayland 的逃生开关）。
+  - 启动时向日志写入 `linux env: session/wayland/display/gdk_backend/dmabuf_disabled/compositing_disabled`。
+- 窗口构建：`transparent(true)` 改为仅 `#[cfg(target_os = "windows")]`；`decorations(false)` 与自绘标题栏保留，Linux 窗口为不透明。
+- Linux 托盘推迟到 `on_page_load` 首次触发（首屏加载、主循环已运行）后在 GTK 主线程创建，`Arc<AtomicBool>` 防重复；`LANPIPE_NO_TRAY=1` 完全跳过。`build_tray` 签名改为 `&tauri::AppHandle`（`AppHandle::default_window_icon()` 可用，托盘菜单/事件 API 均接受 `&AppHandle`）；Windows 等平台仍在 `setup` 内同步创建并写日志。
+- 无回显修复：`log()` 在 Linux 额外 `eprintln!("[lanpipe] {msg}")`；panic hook 在 Linux 同样回显 `PANIC: ...` 与 backtrace（写文件行为不变）。
+
+**验证**
+- Windows：`cargo check --release --features custom-protocol`（`CARGO_TARGET_DIR=target\Windows_x86_64_target`）通过。
+- Linux x86_64：WSL `lanpipe-build` 内 `cargo check --release --features custom-protocol`（`CARGO_TARGET_DIR=/mnt/f/Projects/lanpipe/target/Linux_x86_64_target`、`CARGO_HOME=.../target/cache/cargo-home`）4m15s 通过，Linux 条件编译分支全部参与编译；release 构建 9m42s 产出 `target/Linux_x86_64_target/release/lanpipe`（8,767,192 B）。
+- 运行（WSL + Xvfb `:99`，`DISPLAY=:99 GDK_BACKEND=x11 LANPIPE_STATE_DIR=/tmp/lanpipe-test-state`）：终端完整输出 `[lanpipe]` 日志；`linux env: session=None wayland=Some("wayland-0") display=Some(":99") gdk_backend=Some("x11") dmabuf_disabled=true compositing_disabled=false`；`setup: window built, url=Ok(tauri://localhost/…), visible=Ok(true)`；`setup: tray ok (after page load)`；X11 窗口树出现 `LanPipe` 1040x760 窗口并截图验证渲染正常（`docs/screenshots/linux-render-check.png`）；日志写入 `/tmp/LanPipe/lanpipe.log`（`$TMPDIR/LanPipe/lanpipe.log`）；仅 WSL 无 D-Bus 会话的 libayatana 警告。
+- 运行（WSLg Wayland，`DISPLAY` 未设、`WAYLAND_DISPLAY=wayland-0`）：进程与 `WebKitWebProcess` 存活 >10s，`setup: window built … visible=Ok(true)`、`setup: tray ok`；`WEBKIT_DISABLE_DMABUF_RENDERER=1` 生效（Mesa ZINK 报错后回退，不影响建窗）。
+- 未在 Denial/ARM 设备实测（本机无该环境）；修复基于日志与该环境的已知 WebKitGTK/合成器兼容问题，并保留环境变量开关与日志供现场确认。
+
+**现场排查步骤（给用户）**
+1. 直接运行 `./LanPipe_0.1.3_aarch64-linux`，终端应出现 `[lanpipe]` 日志；查看 `/tmp/LanPipe/lanpipe.log`（或 `$TMPDIR/LanPipe/lanpipe.log`）。
+2. 若仍不显示：依次尝试 `LANPIPE_LINUX_SOFTWARE=1`、`LANPIPE_GDK_BACKEND=x11`、`LANPIPE_NO_TRAY=1`，并把 `lanpipe.log`（含 `linux env:`、`setup:`、`PANIC:` 行）与 `ls /sys/module | grep -Ei 'nvidia|nvgpu|tegra'`、`echo $XDG_CURRENT_DESKTOP` 一并反馈。
+3. 若日志止于 `setup: enter` 且无 `setup: window built`，说明卡在窗口构建/网络初始化；若出现 `setup: window built` 但无 `page_load`，则偏向 WebKitGTK 进程/合成问题（配合上面的软件合成开关定位）。
+
+**说明**：本轮不新增版本 tag；修复以普通提交推送 `dev`/`master`（`v0.1.3` 资产不重发）。

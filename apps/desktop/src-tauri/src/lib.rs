@@ -86,6 +86,76 @@ pub(crate) fn log(msg: &str) {
     {
         let _ = writeln!(file, "{msg}");
     }
+    // Linux 桌面端常从终端或脚本启动：同时回显到 stderr，避免「命令行无回显」，
+    // 也方便窗口未显示时直接看到启动阶段日志与 panic 原因。
+    #[cfg(target_os = "linux")]
+    {
+        eprintln!("[lanpipe] {msg}");
+    }
+}
+
+/// 读取布尔环境变量（`1 / true / yes / on` 视为开启）。
+#[cfg(target_os = "linux")]
+fn env_flag(name: &str) -> bool {
+    matches!(
+        std::env::var(name).as_deref().map(str::trim),
+        Ok("1" | "true" | "TRUE" | "True" | "yes" | "YES" | "Yes" | "on" | "ON" | "On")
+    )
+}
+
+/// Linux 上是否命中已知需要「软件渲染」的环境：NVIDIA/Tegra GPU，或 Denial 合成器。
+///
+/// Denial 是 Smithay + Flutter 的 Wayland 合成器（ARM64 可用）；其 Wayland + GL 组合下
+/// WebKitGTK 的加速合成/EGL 初始化容易在建窗后卡死或崩溃，导致 GTK 主循环来不及处理
+/// `xdg_surface.configure`、窗口始终不映射。回退软件合成可绕开该路径。
+#[cfg(target_os = "linux")]
+fn linux_prefers_software_gl() -> bool {
+    let nvidia_or_tegra = [
+        "/sys/module/nvidia",
+        "/sys/module/nvgpu",
+        "/proc/driver/nvidia/version",
+        "/sys/module/tegra_drm",
+    ]
+    .iter()
+    .any(|path| std::path::Path::new(path).exists());
+    let denial = ["XDG_CURRENT_DESKTOP", "XDG_SESSION_DESKTOP"]
+        .iter()
+        .filter_map(|key| std::env::var(key).ok())
+        .any(|value| value.to_ascii_lowercase().contains("denial"));
+    nvidia_or_tegra || denial
+}
+
+/// Linux 启动前设置 WebKitGTK 渲染相关环境变量（必须在 GTK/WebKit 初始化之前调用）。
+///
+/// 默认：
+/// - 关闭 WebKitGTK 的 DMABUF 渲染（Tauri 官方 Linux 图形排查项；ARM/NVIDIA/自研合成器上
+///   该路径会在建窗后卡死或崩溃）；
+/// - NVIDIA/Tegra 或 Denial 合成器下再关闭加速合成（`WEBKIT_DISABLE_COMPOSITING_MODE=1`），
+///   其他环境保留 GL 加速。
+///
+/// 覆盖开关：`LANPIPE_LINUX_DMABUF=1` 重新启用 DMABUF；`LANPIPE_LINUX_GL=1` 强制保留加速合成；
+/// `LANPIPE_LINUX_SOFTWARE=1` 强制软件合成；`LANPIPE_GDK_BACKEND=x11` 强制走 XWayland。
+#[cfg(target_os = "linux")]
+fn prepare_linux_environment() {
+    if let Ok(backend) = std::env::var("LANPIPE_GDK_BACKEND") {
+        let backend = backend.trim();
+        if !backend.is_empty() {
+            std::env::set_var("GDK_BACKEND", backend);
+        }
+    }
+    if !env_flag("LANPIPE_LINUX_DMABUF") {
+        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    }
+    let software = if env_flag("LANPIPE_LINUX_GL") {
+        false
+    } else if env_flag("LANPIPE_LINUX_SOFTWARE") {
+        true
+    } else {
+        linux_prefers_software_gl()
+    };
+    if software {
+        std::env::set_var("WEBKIT_DISABLE_COMPOSITING_MODE", "1");
+    }
 }
 
 /// 同机多实例自测：`LanPipe.exe --instance b`
@@ -268,9 +338,31 @@ pub fn run() {
         "lanpipe.log".to_string()
     });
     log(&format!("LanPipe {} start", env!("CARGO_PKG_VERSION")));
+    // Linux 必须在 GTK/WebKit 初始化前设置渲染相关环境变量；同时把环境写进日志便于排查。
+    #[cfg(target_os = "linux")]
+    {
+        prepare_linux_environment();
+        log(&format!(
+            "linux env: session={:?} wayland={:?} display={:?} gdk_backend={:?} dmabuf_disabled={} compositing_disabled={}",
+            std::env::var("XDG_SESSION_TYPE").ok(),
+            std::env::var("WAYLAND_DISPLAY").ok(),
+            std::env::var("DISPLAY").ok(),
+            std::env::var("GDK_BACKEND").ok(),
+            std::env::var("WEBKIT_DISABLE_DMABUF_RENDERER").is_ok(),
+            std::env::var("WEBKIT_DISABLE_COMPOSITING_MODE").is_ok(),
+        ));
+    }
     std::panic::set_hook(Box::new(|info| {
-        log(&format!("PANIC: {info}"));
-        log(&format!("{:?}", std::backtrace::Backtrace::force_capture()));
+        let message = format!("PANIC: {info}");
+        log(&message);
+        let trace = format!("{:?}", std::backtrace::Backtrace::force_capture());
+        log(&trace);
+        // 自定义 hook 会吞掉默认 panic 输出；Linux 终端启动时回显，否则窗口没出来就看不到原因。
+        #[cfg(target_os = "linux")]
+        {
+            eprintln!("[lanpipe] {message}");
+            eprintln!("{trace}");
+        }
     }));
 
     // 大目录的清单可能几万条，统一提供更大的运行时栈（接收端解析 Offer 也受益）。
@@ -402,7 +494,7 @@ fn desktop_setup(
         Some(name) => format!("LanPipe ({name})"),
         None => "LanPipe".to_string(),
     };
-    let window = tauri::WebviewWindowBuilder::new(
+    let builder = tauri::WebviewWindowBuilder::new(
         app,
         "main",
         tauri::WebviewUrl::App("index.html".into()),
@@ -410,13 +502,35 @@ fn desktop_setup(
     .title(title)
     .inner_size(1040.0, 760.0)
     .min_inner_size(820.0, 560.0)
-    .transparent(true)
     // 自绘标题栏（WinUI 风格）：去掉系统标题栏，Mica/Acrylic 才能铺满整个窗口。
     .decorations(false)
     .center();
 
-    let mut window = window.on_page_load(|_window, payload| {
+    // 透明窗口只服务于 Windows 的 Mica/Acrylic。Linux 上没有系统材质可透出，
+    // RGBA visual 反而会放大 WebKitGTK/自研合成器（如 Denial）的合成兼容问题：
+    // 窗口停在 xdg-shell 初始 commit 之后不映射，表现为「命令行无回显、无界面」。
+    #[cfg(target_os = "windows")]
+    let builder = builder.transparent(true);
+
+    // Linux 托盘（libappindicator/GTK 菜单）推迟到首屏加载、主循环已开始后再建，
+    // 避免窗口映射前被托盘初始化卡住；LANPIPE_NO_TRAY=1 可完全跳过。
+    #[cfg(target_os = "linux")]
+    let tray_built = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+
+    let mut window = builder.on_page_load(move |_window, payload| {
         debug_log!("page_load {:?} {}", payload.event(), payload.url());
+        #[cfg(target_os = "linux")]
+        {
+            use tauri::Manager;
+            if !env_flag("LANPIPE_NO_TRAY")
+                && !tray_built.swap(true, std::sync::atomic::Ordering::SeqCst)
+            {
+                match build_tray(_window.app_handle()) {
+                    Ok(()) => log("setup: tray ok (after page load)"),
+                    Err(err) => log(&format!("setup: tray failed: {err}")),
+                }
+            }
+        }
     });
 
     // 仅用于自动化验收：设置 LANPIPE_CDP=<port> 时开放 DevTools 协议端口。
@@ -428,6 +542,7 @@ fn desktop_setup(
         }
     }
 
+    log("setup: building window");
     match window.build() {
         Ok(window) => {
             tune_window_frame(&window);
@@ -452,9 +567,14 @@ fn desktop_setup(
                     let _ = win.hide();
                 }
             });
-            match build_tray(app) {
-                Ok(()) => debug_log!("setup: tray ok"),
+            #[cfg(not(target_os = "linux"))]
+            match build_tray(app.handle()) {
+                Ok(()) => log("setup: tray ok"),
                 Err(err) => log(&format!("setup: tray failed: {err}")),
+            }
+            #[cfg(target_os = "linux")]
+            if env_flag("LANPIPE_NO_TRAY") {
+                log("setup: tray skipped (LANPIPE_NO_TRAY=1)");
             }
         }
         Err(err) => log(&format!("setup: window build FAILED: {err}")),
@@ -510,7 +630,7 @@ fn diagnostics(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
 
 /// 托盘：左键显示主窗口，菜单可显示或退出。仅桌面端。
 #[cfg(desktop)]
-fn build_tray(app: &mut tauri::App) -> tauri::Result<()> {
+fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     use tauri::menu::{Menu, MenuItem};
     use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 

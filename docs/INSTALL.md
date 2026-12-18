@@ -222,6 +222,12 @@ ARCH=arm64 bash tools/build-linux.sh desktop
 - 材质：Mica/Acrylic 为 Windows 实现，Linux 走普通 GTK 窗口；
 - 二进制不会自动注册桌面项、托盘图标依赖桌面环境的 AppIndicator 支持。
 
+**Linux 桌面排障（Wayland / ARM）**
+
+- 启动日志同时输出到终端与 `$TMPDIR/LanPipe/lanpipe.log`（默认 `/tmp/LanPipe/lanpipe.log`）；异常退出时 panic 也会回显。
+- 默认关闭 WebKitGTK 的 DMABUF 渲染；在 NVIDIA/Tegra 或 Denial 合成器下自动回退软件合成。可用环境变量覆盖：`LANPIPE_LINUX_DMABUF=1`（恢复 DMABUF）、`LANPIPE_LINUX_GL=1`（强制保留 GL 合成）、`LANPIPE_LINUX_SOFTWARE=1`（强制软件合成）、`LANPIPE_GDK_BACKEND=x11`（强制 XWayland）、`LANPIPE_NO_TRAY=1`（跳过托盘）。
+- 若窗口仍不显示，请附上 `lanpipe.log` 与桌面环境信息（`XDG_SESSION_TYPE`、`XDG_CURRENT_DESKTOP`、GPU/驱动）反馈。
+
 ## 3. macOS（未验证）
 
 前置条件：

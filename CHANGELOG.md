@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本（`MAJOR.MINOR.PATCH`）。格式参考 Keep a Changelog。
 
+## [未发布]
+
+### 修复
+
+- 修复 Linux 桌面（Wayland 合成器，ARM64 的 Denial 等）下窗口不显示、命令行无回显的问题：Linux 不再启用 Windows Mica/Acrylic 专用的透明窗口；默认禁用 WebKitGTK 的 DMABUF 渲染，在 NVIDIA/Tegra 或 Denial 合成器环境下自动回退软件合成；托盘初始化推迟到首屏加载之后（`LANPIPE_NO_TRAY=1` 可跳过）；启动日志与 panic 同时回显到 stderr，并把渲染相关环境写入日志便于排查。详见 `AGENT.md` §16.41。
+
 ## [0.1.3] - 2026-12-18
 
 > 本次为 v0.1.3 重发布：在原有 Windows x64 资产基础上，补充 Windows ARM64、Linux aarch64 与 Android x86_64 构建产物；同时统一构建缓存目录、改进清理与发布流程。原有 0.1.3 的变更与修复一并保留在下文。
