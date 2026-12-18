@@ -1403,6 +1403,7 @@ ot_required），诊断页新增「本地网络权限」行：已授予 / 未授
 - Linux x86_64：WSL `lanpipe-build` 内 `cargo check --release --features custom-protocol`（`CARGO_TARGET_DIR=/mnt/f/Projects/lanpipe/target/Linux_x86_64_target`、`CARGO_HOME=.../target/cache/cargo-home`）4m15s 通过，Linux 条件编译分支全部参与编译；release 构建 9m42s 产出 `target/Linux_x86_64_target/release/lanpipe`（8,767,192 B）。
 - 运行（WSL + Xvfb `:99`，`DISPLAY=:99 GDK_BACKEND=x11 LANPIPE_STATE_DIR=/tmp/lanpipe-test-state`）：终端完整输出 `[lanpipe]` 日志；`linux env: session=None wayland=Some("wayland-0") display=Some(":99") gdk_backend=Some("x11") dmabuf_disabled=true compositing_disabled=false`；`setup: window built, url=Ok(tauri://localhost/…), visible=Ok(true)`；`setup: tray ok (after page load)`；X11 窗口树出现 `LanPipe` 1040x760 窗口并截图验证渲染正常（`docs/screenshots/linux-render-check.png`）；日志写入 `/tmp/LanPipe/lanpipe.log`（`$TMPDIR/LanPipe/lanpipe.log`）；仅 WSL 无 D-Bus 会话的 libayatana 警告。
 - 运行（WSLg Wayland，`DISPLAY` 未设、`WAYLAND_DISPLAY=wayland-0`）：进程与 `WebKitWebProcess` 存活 >10s，`setup: window built … visible=Ok(true)`、`setup: tray ok`；`WEBKIT_DISABLE_DMABUF_RENDERER=1` 生效（Mesa ZINK 报错后回退，不影响建窗）。
+- 本地产物（含本次修复，未上传 Release，供设备测试）：`artifacts\LanPipe_0.1.3_x86_64-linux`（8,767,192 B，SHA256 `6B2D2AF4…F2C7`）；WSL 交叉构建 `ARCH=arm64 bash tools/build-linux.sh desktop`（安装 arm64 开发库后，`SKIP_FRONTEND=1`，14m49s）产出 `artifacts\LanPipe_0.1.3_aarch64-linux`（8,133,264 B，SHA256 `ABC81AF5…E867`，ELF aarch64）。
 - 未在 Denial/ARM 设备实测（本机无该环境）；修复基于日志与该环境的已知 WebKitGTK/合成器兼容问题，并保留环境变量开关与日志供现场确认。
 
 **现场排查步骤（给用户）**
