@@ -7,6 +7,7 @@
 ### 修复
 
 - 修复 Linux 桌面（Wayland 合成器，ARM64 的 Denial 等）下窗口不显示、命令行无回显的问题：Linux 不再启用 Windows Mica/Acrylic 专用的透明窗口；默认禁用 WebKitGTK 的 DMABUF 渲染，在 NVIDIA/Tegra 或 Denial 合成器环境下自动回退软件合成；托盘初始化推迟到首屏加载之后（`LANPIPE_NO_TRAY=1` 可跳过）；启动日志与 panic 同时回显到 stderr，并把渲染相关环境写入日志便于排查。详见 `AGENT.md` §16.41。
+- Linux/macOS 默认设备名改为读取系统主机名（兜底当前用户名），不再是占位名 `LanPipe-Device`：旧配置中的占位名会在首次启动时自动迁移并写回；CLI 自测发送（`--send`）也携带主机名，接收端「来自设备」不再显示「未知设备」。详见 `AGENT.md` §16.42。
 
 ## [0.1.3] - 2026-12-18
 

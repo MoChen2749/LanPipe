@@ -51,7 +51,7 @@ pub mod settings;
 
 use std::io::Write;
 
-use lanpipe_net::{send_paths, TransferEvent};
+use lanpipe_net::{send_paths_cancellable_named, CancelHandle, TransferEvent};
 
 static LOG_FILE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
@@ -306,7 +306,16 @@ fn run_cli_send(target: &str, paths: &[String], streams: usize) -> i32 {
                         }
                     }
                 });
-                let res = send_paths(addr, paths, streams, tx).await;
+                // CLI 自测也带上发送方设备名（主机名/用户名），避免接收端显示「未知设备」。
+                let res = send_paths_cancellable_named(
+                    addr,
+                    paths,
+                    streams,
+                    tx,
+                    CancelHandle::new(),
+                    settings::default_display_name(),
+                )
+                .await;
                 let _ = drain.await;
                 res
             });

@@ -1412,3 +1412,30 @@ ot_required），诊断页新增「本地网络权限」行：已授予 / 未授
 3. 若日志止于 `setup: enter` 且无 `setup: window built`，说明卡在窗口构建/网络初始化；若出现 `setup: window built` 但无 `page_load`，则偏向 WebKitGTK 进程/合成问题（配合上面的软件合成开关定位）。
 
 **说明**：本轮不新增版本 tag；修复以普通提交推送 `dev`/`master`（`v0.1.3` 资产不重发）。
+
+### 16.42 Linux/macOS 默认设备名与「未知设备」（2026-12-23）
+
+**用户反馈**：「Linux下需要从设备上获取主机名或者用户名，当前还是未知设备」
+
+**原因**
+- `settings.rs` 的 `default_display_name()` 只读取 `COMPUTERNAME`，Linux/macOS 下缺失即回退 `LanPipe-Device`，新装或未改名的 Linux 设备向对端显示为占位名。
+- CLI 自测发送（`run_cli_send`）走 `send_paths`，`sender_name` 为空；接收端 `peer_name` 为空，前端「来自」显示「未知设备」。
+
+**修复**
+- `settings.rs`：
+  - 新增 `clean_device_name`（取首行、去引号与域后缀、排除 `localhost`、限 64 字符）与 `env_device_name`。
+  - `system_hostname()`（Linux：`/proc/sys/kernel/hostname` → `HOSTNAME` → `/etc/hostname` → `hostname` 命令）、`system_username()`（`USER` → `LOGNAME` → `whoami`），仅在非 Android 的 Unix 编译。
+  - `default_display_name()`（`pub(crate)`）：Windows 沿用 `COMPUTERNAME` → `USERNAME`；Linux/macOS 用系统主机名 → 当前用户名；Android 保持原占位（由设备名探测/用户修改覆盖）；最终兜底 `LanPipe-Device`。
+  - `is_legacy_placeholder()`：空名与「未知设备」各平台均视为未设置；Linux/macOS 的旧占位 `LanPipe-Device` 也迁移；Windows/Android 的 `LanPipe-Device` 不自动改写（可能是用户主动命名）。`normalize()` 调用它，加载配置时即写回真实名称；用户自定义名称保留。
+- `lib.rs`：`run_cli_send` 改用 `send_paths_cancellable_named(addr, paths, streams, tx, CancelHandle::new(), settings::default_display_name())`，CLI 发送方也携带设备名。
+- 新增 7 个单元测试（`settings::tests`）：清理规则、平台占位判定、保留自定义名、未知占位替换、Linux 占位迁移、默认名可用、Unix 优先主机名。
+- 文档：`docs/INSTALL.md` §2.2 补充默认设备名说明；截图 `docs/screenshots/linux-devname.png`。
+
+**验证**
+- Windows：`cargo test --release -p lanpipe settings::tests`（`CARGO_TARGET_DIR=target\Windows_x86_64_target`）5 passed（2 个 unix-only 测试不参与）。
+- Linux x86_64（WSL `lanpipe-build`）：`cargo test --release -p lanpipe settings::tests` 7 passed（编译 5m06s；需 `libwebkit2gtk-4.1-dev:amd64`，与 arm64 开发包互斥）。
+- Linux 运行（Xvfb `:99`、`GDK_BACKEND=x11`、全新配置）：`config.json` 生成 `displayName: "WIN-2H1782KNJDF"`；窗口标题栏显示 `本机 · WIN-2H1782KNJDF · #169`；日志 `setup: window built … visible=Ok(true)`、`setup: tray ok`（`docs/screenshots/linux-devname.png`；WSL 内主机名取自宿主机，Denial 设备上即其自身 `hostname`）。
+- 迁移：把配置中的 `displayName` 改回 `LanPipe-Device` 后重启，自动恢复为 `WIN-2H1782KNJDF`（写回配置）。
+- 产物（本地重建，未上传 Release、不新增 tag，普通提交推送 `dev`/`master`）：
+  - `artifacts\LanPipe_0.1.3_x86_64-linux`：8,768,856 B，SHA256 `B9F1CD67976F0D338645DF2F1D2EAB5A1398D78D1D1835B403BD3D108B247FBA`；
+  - `artifacts\LanPipe_0.1.3_aarch64-linux`：8,133,264 B，SHA256 `FA0917C42BD248F7FF78E3EC8BCDCFA50FF1D2294745C375593453859E417455`（WSL 交叉编译，`File: ELF 64-bit LSB pie executable, ARM aarch64`，10m39s）。

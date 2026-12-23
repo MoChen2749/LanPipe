@@ -14,11 +14,96 @@ use lanpipe_proto::{DEFAULT_TCP_PORT, DEFAULT_UDP_PORT};
 
 const CONFIG_VERSION: u32 = 1;
 
-fn default_display_name() -> String {
-    std::env::var("COMPUTERNAME")
+/// 加载配置时是否需要重新探测设备名：
+/// - 空名与界面占位「未知设备」在各平台都视为未设置；
+/// - Linux/macOS 旧版本把 `COMPUTERNAME` 缺省写成了 `LanPipe-Device`，需要迁移为真实主机名/用户名；
+/// - Windows 上 `LanPipe-Device` 可能是用户主动选择的名字，不自动改写；Android 保持原有占位逻辑。
+fn is_legacy_placeholder(name: &str) -> bool {
+    if name.is_empty() || name == "未知设备" {
+        return true;
+    }
+    cfg!(all(unix, not(target_os = "android"))) && name == "LanPipe-Device"
+}
+
+/// 规范化候选设备名：取首行、去引号与域后缀，排除空值与 `localhost`，最多 64 字符。
+///
+/// 例如 `denial-pad.local` → `denial-pad`；`localhost` 视为无意义（交由用户名兜底）。
+fn clean_device_name(raw: &str) -> Option<String> {
+    let line = raw.lines().next().unwrap_or("").trim().trim_matches('"').trim();
+    if line.is_empty() {
+        return None;
+    }
+    let base = line.split('.').next().unwrap_or(line).trim();
+    if base.is_empty() || base.eq_ignore_ascii_case("localhost") {
+        return None;
+    }
+    Some(base.chars().take(64).collect())
+}
+
+fn env_device_name(key: &str) -> Option<String> {
+    std::env::var(key).ok().as_deref().and_then(clean_device_name)
+}
+
+/// 读取系统主机名（Linux/macOS，不含 Android）：`/proc` → `HOSTNAME` → `/etc/hostname` → `hostname`。
+#[cfg(all(unix, not(target_os = "android")))]
+fn system_hostname() -> Option<String> {
+    #[cfg(target_os = "linux")]
+    if let Ok(text) = fs::read_to_string("/proc/sys/kernel/hostname") {
+        if let Some(name) = clean_device_name(&text) {
+            return Some(name);
+        }
+    }
+    if let Some(name) = env_device_name("HOSTNAME") {
+        return Some(name);
+    }
+    if let Ok(text) = fs::read_to_string("/etc/hostname") {
+        if let Some(name) = clean_device_name(&text) {
+            return Some(name);
+        }
+    }
+    std::process::Command::new("hostname")
+        .output()
         .ok()
-        .filter(|name| !name.trim().is_empty())
-        .unwrap_or_else(|| "LanPipe-Device".to_string())
+        .filter(|out| out.status.success())
+        .and_then(|out| clean_device_name(&String::from_utf8_lossy(&out.stdout)))
+}
+
+/// 当前用户名（Linux/macOS，不含 Android）：`USER` → `LOGNAME` → `whoami`。
+#[cfg(all(unix, not(target_os = "android")))]
+fn system_username() -> Option<String> {
+    env_device_name("USER")
+        .or_else(|| env_device_name("LOGNAME"))
+        .or_else(|| {
+            std::process::Command::new("whoami")
+                .output()
+                .ok()
+                .filter(|out| out.status.success())
+                .and_then(|out| clean_device_name(&String::from_utf8_lossy(&out.stdout)))
+        })
+}
+
+/// 默认设备名：Windows 沿用 `COMPUTERNAME`；Linux/macOS 依次尝试系统主机名、当前用户名；
+/// Android 保留原占位（由设备名探测/用户修改覆盖），最终兜底 `LanPipe-Device`。
+pub(crate) fn default_display_name() -> String {
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(name) = env_device_name("COMPUTERNAME") {
+            return name;
+        }
+        if let Some(name) = env_device_name("USERNAME") {
+            return name;
+        }
+    }
+    #[cfg(all(unix, not(target_os = "android")))]
+    {
+        if let Some(name) = system_hostname() {
+            return name;
+        }
+        if let Some(name) = system_username() {
+            return name;
+        }
+    }
+    "LanPipe-Device".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -240,7 +325,7 @@ fn default_download_dir(app: &AppHandle) -> Result<String, String> {
 fn normalize(config: &mut AppConfig) {
     config.config_version = CONFIG_VERSION;
     config.display_name = config.display_name.trim().to_string();
-    if config.display_name.is_empty() {
+    if is_legacy_placeholder(&config.display_name) {
         config.display_name = default_display_name();
     }
     if config.display_name.chars().count() > 64 {
@@ -457,4 +542,92 @@ pub fn snapshot(app: &AppHandle) -> Result<AppConfig, String> {
         .lock()
         .map(|guard| guard.clone())
         .map_err(|_| "配置锁已中毒".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clean_device_name_normalizes_host_and_domain() {
+        assert_eq!(
+            clean_device_name("denial-pad.local\n").as_deref(),
+            Some("denial-pad")
+        );
+        assert_eq!(
+            clean_device_name("  \"Tablet-01\"  ").as_deref(),
+            Some("Tablet-01")
+        );
+        assert_eq!(
+            clean_device_name("my.host.example.com").as_deref(),
+            Some("my")
+        );
+        assert_eq!(clean_device_name("").as_deref(), None);
+        assert_eq!(clean_device_name("   ").as_deref(), None);
+        assert_eq!(clean_device_name("localhost").as_deref(), None);
+        assert_eq!(clean_device_name("LocalHost.localdomain").as_deref(), None);
+        let long = "a".repeat(80);
+        assert_eq!(
+            clean_device_name(&long).map(|name| name.chars().count()),
+            Some(64)
+        );
+    }
+
+    #[test]
+    fn legacy_placeholder_migration_depends_on_platform() {
+        assert!(is_legacy_placeholder(""));
+        assert!(is_legacy_placeholder("未知设备"));
+        assert!(!is_legacy_placeholder("My-PC"));
+        #[cfg(all(unix, not(target_os = "android")))]
+        assert!(is_legacy_placeholder("LanPipe-Device"));
+        #[cfg(not(all(unix, not(target_os = "android"))))]
+        assert!(!is_legacy_placeholder("LanPipe-Device"));
+    }
+
+    #[test]
+    fn normalize_keeps_user_named_device() {
+        let mut config = AppConfig::default();
+        config.display_name = "  My Studio PC  ".to_string();
+        normalize(&mut config);
+        assert_eq!(config.display_name, "My Studio PC");
+    }
+
+    #[test]
+    fn normalize_replaces_unknown_device_placeholder() {
+        let mut config = AppConfig::default();
+        config.display_name = "未知设备".to_string();
+        normalize(&mut config);
+        assert_ne!(config.display_name, "未知设备");
+        assert!(!config.display_name.is_empty());
+    }
+
+    #[cfg(all(unix, not(target_os = "android")))]
+    #[test]
+    fn normalize_migrates_linux_placeholder_to_detected_name() {
+        let mut config = AppConfig::default();
+        config.display_name = "LanPipe-Device".to_string();
+        normalize(&mut config);
+        assert_ne!(config.display_name, "LanPipe-Device");
+        assert!(!config.display_name.is_empty());
+        assert!(config.display_name.chars().count() <= 64);
+    }
+
+    #[test]
+    fn default_display_name_is_usable() {
+        let name = default_display_name();
+        assert!(!name.is_empty());
+        assert!(name.chars().count() <= 64);
+        assert_ne!(name, "localhost");
+    }
+
+    #[cfg(all(unix, not(target_os = "android")))]
+    #[test]
+    fn unix_default_prefers_system_hostname() {
+        // 宿主通常提供 /proc 主机名；没有时跳过（会回退用户名/占位）。
+        if let Ok(text) = fs::read_to_string("/proc/sys/kernel/hostname") {
+            if let Some(expected) = clean_device_name(&text) {
+                assert_eq!(default_display_name(), expected);
+            }
+        }
+    }
 }

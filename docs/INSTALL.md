@@ -221,6 +221,7 @@ ARCH=arm64 bash tools/build-linux.sh desktop
 - 已验证：WSL2 Ubuntu 24.04 下构建成功并在 WSLg 中启动，中文渲染正常（`docs/screenshots/linux-wslg.png`）；原生 Linux 桌面机未验证；ARM64 桌面已交叉构建（ELF aarch64），尚未在 ARM 设备上运行验证；
 - 材质：Mica/Acrylic 为 Windows 实现，Linux 走普通 GTK 窗口；
 - 二进制不会自动注册桌面项、托盘图标依赖桌面环境的 AppIndicator 支持。
+- 默认设备名：Windows 取计算机名；Linux/macOS 取系统主机名（没有时回退当前用户名），首次启动即写入配置；旧配置里的占位名 `LanPipe-Device` 会在 Linux/macOS 首次启动时自动迁移为真实名称；可在「设置 → 设备显示名」修改。
 
 **Linux 桌面排障（Wayland / ARM）**
 
