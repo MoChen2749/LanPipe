@@ -6,12 +6,13 @@
 
 ### 修复
 
-- 修复 Linux 桌面（Wayland 合成器，ARM64 的 Denial 等）下窗口不显示、命令行无回显的问题：Linux 不再启用 Windows Mica/Acrylic 专用的透明窗口；默认禁用 WebKitGTK 的 DMABUF 渲染，在 NVIDIA/Tegra 或 Denial 合成器环境下自动回退软件合成；托盘初始化推迟到首屏加载之后（`LANPIPE_NO_TRAY=1` 可跳过）；启动日志与 panic 同时回显到 stderr，并把渲染相关环境写入日志便于排查。详见 `AGENT.md` §16.41。
+- 修复 Linux 上「禁用硬件加速」开关关闭（默认）时界面仍然卡顿的问题：此前会在 NVIDIA/Tegra 或 Denial 合成器环境下自动强制软件合成，导致开关开/关都走软件绘制；现在默认保留 WebKitGTK 的 GL 加速合成，仅在开启「禁用硬件加速」（或 `LANPIPE_DISABLE_HW_ACCEL=1`、`LANPIPE_LINUX_SOFTWARE=1`）时才关闭加速合成。硬件加速默认仍关闭 DMABUF 渲染以保持窗口映射兼容，`LANPIPE_LINUX_DMABUF=1` 可尝试启用 DMABUF。详见 `AGENT.md` §16.44。
+- 修复 Linux 桌面（Wayland 合成器，ARM64 的 Denial 等）下窗口不显示、命令行无回显的问题：Linux 不再启用 Windows Mica/Acrylic 专用的透明窗口；默认禁用 WebKitGTK 的 DMABUF 渲染；托盘初始化推迟到首屏加载之后（`LANPIPE_NO_TRAY=1` 可跳过）；启动日志与 panic 同时回显到 stderr，并把渲染相关环境写入日志便于排查。详见 `AGENT.md` §16.41。
 - Linux/macOS 默认设备名改为读取系统主机名（兜底当前用户名），不再是占位名 `LanPipe-Device`：旧配置中的占位名会在首次启动时自动迁移并写回；CLI 自测发送（`--send`）也携带主机名，接收端「来自设备」不再显示「未知设备」。详见 `AGENT.md` §16.42。
 
 ### 新增
 
-- 设置 →「外观与语言」新增「禁用硬件加速」开关（默认关闭，即默认开启硬件加速）：桌面端保存后重启应用生效——Windows 改用不透明窗口与纯色背景，WebView2 追加 `--disable-gpu` 并跳过 DWM 材质；Linux 在 GTK/WebKit 初始化前设置 `WEBKIT_DISABLE_COMPOSITING_MODE=1` 关闭加速合成；Android 立即切换 WebView 软件图层（`LAYER_TYPE_SOFTWARE`）。诊断页新增「硬件加速」状态行；另支持 `LANPIPE_DISABLE_HW_ACCEL=1` 临时强制禁用。详见 `AGENT.md` §16.43。
+- 设置 →「外观与语言」新增「禁用硬件加速」开关（默认关闭，即默认开启硬件加速）：桌面端保存后重启应用生效——Windows 改用不透明窗口与纯色背景，WebView2 追加 `--disable-gpu` 并跳过 DWM 材质；Linux 在 GTK/WebKit 初始化前设置 `WEBKIT_DISABLE_COMPOSITING_MODE=1` 关闭加速合成（仅禁用时；默认保留 GL 合成）；Android 立即切换 WebView 软件图层（`LAYER_TYPE_SOFTWARE`）。诊断页新增「硬件加速」状态行；另支持 `LANPIPE_DISABLE_HW_ACCEL=1` 临时强制禁用。详见 `AGENT.md` §16.43。
 
 ## [0.1.3] - 2026-12-18
 

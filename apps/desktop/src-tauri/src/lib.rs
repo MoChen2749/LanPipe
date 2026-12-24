@@ -102,39 +102,20 @@ pub(crate) fn env_flag(name: &str) -> bool {
     )
 }
 
-/// Linux 上是否命中已知需要「软件渲染」的环境：NVIDIA/Tegra GPU，或 Denial 合成器。
-///
-/// Denial 是 Smithay + Flutter 的 Wayland 合成器（ARM64 可用）；其 Wayland + GL 组合下
-/// WebKitGTK 的加速合成/EGL 初始化容易在建窗后卡死或崩溃，导致 GTK 主循环来不及处理
-/// `xdg_surface.configure`、窗口始终不映射。回退软件合成可绕开该路径。
-#[cfg(target_os = "linux")]
-fn linux_prefers_software_gl() -> bool {
-    let nvidia_or_tegra = [
-        "/sys/module/nvidia",
-        "/sys/module/nvgpu",
-        "/proc/driver/nvidia/version",
-        "/sys/module/tegra_drm",
-    ]
-    .iter()
-    .any(|path| std::path::Path::new(path).exists());
-    let denial = ["XDG_CURRENT_DESKTOP", "XDG_SESSION_DESKTOP"]
-        .iter()
-        .filter_map(|key| std::env::var(key).ok())
-        .any(|value| value.to_ascii_lowercase().contains("denial"));
-    nvidia_or_tegra || denial
-}
-
 /// Linux 启动前设置 WebKitGTK 渲染相关环境变量（必须在 GTK/WebKit 初始化之前调用）。
 ///
-/// 默认：
-/// - 关闭 WebKitGTK 的 DMABUF 渲染（Tauri 官方 Linux 图形排查项；ARM/NVIDIA/自研合成器上
-///   该路径会在建窗后卡死或崩溃）；
-/// - NVIDIA/Tegra 或 Denial 合成器下再关闭加速合成（`WEBKIT_DISABLE_COMPOSITING_MODE=1`），
-///   其他环境保留 GL 加速；
-/// - 设置项「禁用硬件加速」（或 `LANPIPE_DISABLE_HW_ACCEL=1`）同样关闭加速合成。
+/// 默认（硬件加速开启）：
+/// - 保留 WebKitGTK 默认的 GL 加速合成。**不再**按 NVIDIA/Tegra/Denial 环境自动回退软件合成：
+///   那样会让「禁用硬件加速」开关关着也仍走软件绘制，在 ARM/Tegra 平板上界面明显卡顿；
+/// - 仅关闭 DMABUF 渲染（Tauri 官方 Linux 图形排查项；ARM/NVIDIA/自研合成器上该路径容易在
+///   建窗后卡死或崩溃，导致窗口不映射）。
 ///
-/// 覆盖开关：`LANPIPE_LINUX_DMABUF=1` 重新启用 DMABUF；`LANPIPE_LINUX_GL=1` 强制保留加速合成；
-/// `LANPIPE_LINUX_SOFTWARE=1` 强制软件合成；`LANPIPE_GDK_BACKEND=x11` 强制走 XWayland。
+/// 设置项「禁用硬件加速」（或 `LANPIPE_DISABLE_HW_ACCEL=1`、`LANPIPE_LINUX_SOFTWARE=1`）开启时：
+/// 关闭加速合成（`WEBKIT_DISABLE_COMPOSITING_MODE=1`）并强制关闭 DMABUF，走软件绘制。
+///
+/// 覆盖开关：`LANPIPE_LINUX_DMABUF=1` 在硬件加速开启时恢复 DMABUF；
+/// `LANPIPE_LINUX_GL=1` 强制保留加速合成；`LANPIPE_LINUX_SOFTWARE=1` 强制软件合成；
+/// `LANPIPE_GDK_BACKEND=x11` 强制走 XWayland。
 #[cfg(target_os = "linux")]
 fn prepare_linux_environment(disable_hw_accel: bool) {
     if let Ok(backend) = std::env::var("LANPIPE_GDK_BACKEND") {
@@ -143,16 +124,14 @@ fn prepare_linux_environment(disable_hw_accel: bool) {
             std::env::set_var("GDK_BACKEND", backend);
         }
     }
-    if !env_flag("LANPIPE_LINUX_DMABUF") {
-        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
-    }
     let software = if env_flag("LANPIPE_LINUX_GL") {
         false
-    } else if env_flag("LANPIPE_LINUX_SOFTWARE") || disable_hw_accel {
-        true
     } else {
-        linux_prefers_software_gl()
+        env_flag("LANPIPE_LINUX_SOFTWARE") || disable_hw_accel
     };
+    if software || !env_flag("LANPIPE_LINUX_DMABUF") {
+        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    }
     if software {
         std::env::set_var("WEBKIT_DISABLE_COMPOSITING_MODE", "1");
     }
