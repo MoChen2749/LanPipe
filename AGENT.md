@@ -1439,3 +1439,35 @@ ot_required），诊断页新增「本地网络权限」行：已授予 / 未授
 - 产物（本地重建，未上传 Release、不新增 tag，普通提交推送 `dev`/`master`）：
   - `artifacts\LanPipe_0.1.3_x86_64-linux`：8,768,856 B，SHA256 `B9F1CD67976F0D338645DF2F1D2EAB5A1398D78D1D1835B403BD3D108B247FBA`；
   - `artifacts\LanPipe_0.1.3_aarch64-linux`：8,133,264 B，SHA256 `FA0917C42BD248F7FF78E3EC8BCDCFA50FF1D2294745C375593453859E417455`（WSL 交叉编译，`File: ELF 64-bit LSB pie executable, ARM aarch64`，10m39s）。
+
+### 16.43 禁用硬件加速开关（2026-12-24）
+
+**用户需求**：设置项增加「禁用硬件加速」，默认关闭（即默认开启硬件加速）。
+
+**配置与语义**
+- `settings.rs`：`AppConfig.disable_hardware_acceleration: bool`（camelCase `disableHardwareAcceleration`，默认 `false`，旧配置缺省按 `false`）；`env_disables_hardware_acceleration()` 读取 `LANPIPE_DISABLE_HW_ACCEL`（`1/true/yes/on`）作为临时强制开关；`current_hardware_acceleration_disabled(&AppHandle)` = 配置或环境变量；`peek_disable_hardware_acceleration(instance_name())` 供 Linux 在 Gtk/WebKit 初始化前预读配置（候选：`$XDG_CONFIG_HOME/LanPipe[-实例]/config.json`、`$HOME/.config/LanPipe[-实例]/config.json`、exe 同目录 `config.json`）。
+- 桌面端保存后需**重启应用**生效（Windows 需重建 WebView2；Linux 需在 Gtk/WebKit 初始化前设置环境变量，无法热切换）；Android 立即切换 WebView 图层。
+
+**各端实现**
+- Windows（`lib.rs` `desktop_setup`）：禁用时 `builder.transparent(false)`；WebView2 追加 `--disable-gpu` 并保留 wry 默认 `--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection`（wry 传入自定义参数会替换默认参数）；跳过 DWM 材质（`backdrop` 为 `none`，`backdrop_apply` 也返回 `none`）；`LANPIPE_CDP` 的 `--remote-debugging-port` 与上述参数合并为一条 `additional_browser_args`。
+- Linux（`lib.rs` `run()`）：`prepare_linux_environment(disable_hw_accel)` 在 Gtk/WebKit 初始化前调用，禁用时强制 `WEBKIT_DISABLE_COMPOSITING_MODE=1`（沿用既有 DMABUF 关闭逻辑）；`LANPIPE_LINUX_GL=1` 仍可覆盖回加速；日志 `linux env: ... compositing_disabled=true hw_accel_disabled=true`。
+- Android：`MainActivity` 保存 WebView 引用，`setHardwareAcceleration(enabled)` 设置 `LAYER_TYPE_NONE` / `LAYER_TYPE_SOFTWARE`（WebView 创建后若已禁用立即应用）；`LanPipeNativePlugin` 暴露 `@Command setHardwareAcceleration`；Rust 命令 `android_set_hardware_acceleration`（`mobile.rs`）；前端 `actions.ts` 启动时按配置调用一次、保存后立即调用并 toast `toast.savedHwAccel`。
+- UI：设置 →「外观与语言」卡片新增开关 `#set-disable-hwaccel`（提示「默认开启硬件加速；关闭后保存并重启应用生效」）；`saveSettings`/接收页内联保存均携带 `disableHardwareAcceleration`；桌面端切换时 toast `toast.savedRestart`；诊断页「概览」新增「硬件加速」行（启用/已禁用），`diagnostics` 返回 `hardwareAcceleration: "enabled" | "disabled"`。
+
+**验证**
+- Windows（release 构建）：`cargo test --release -p lanpipe settings::tests` → 7 passed（2 个 unix-only 不参与；新增 `hardware_acceleration_defaults_to_enabled`、`hardware_acceleration_flag_round_trips_camel_case`）；新 exe 部署到 `%LOCALAPPDATA%\Programs\LanPipe\LanPipe.exe` 后以 `LANPIPE_CDP=9333` 验证：默认 `hardwareAcceleration=enabled`、`backdrop=acrylic`；设置页打开开关并保存 → toast「已保存，重启应用后生效」；重启后诊断 `hardwareAcceleration=disabled`、`窗口材质 none`，日志 `setup: hardware acceleration disabled (software rendering)`、`backdrop: skipped (hardware acceleration disabled)`；再关闭开关重启恢复 `enabled`/`acrylic`。截图 `docs/screenshots/hwaccel-settings.png`、`docs/screenshots/hwaccel-disabled-diagnostics.png`。
+- Linux x64（WSL `lanpipe-build`，Xvfb `:99`，`GDK_BACKEND=x11`、`LANPIPE_NO_TRAY=1`）：默认配置 `hw_accel_disabled=false`、`compositing_disabled=false`、`setup: hardware acceleration enabled`；配置 `disableHardwareAcceleration: true` 时 `compositing_disabled=true hw_accel_disabled=true`、`setup: hardware acceleration disabled (software rendering)`、`backdrop: skipped`、窗口 `visible=Ok(true)`；`LANPIPE_DISABLE_HW_ACCEL=1` 同样生效。截图 `docs/screenshots/linux-hwaccel-disabled.png`。
+- Android：arm64 release APK 重新构建成功（`apksigner verify` 通过、ABI 校验通过）；未在真机/模拟器重新安装验证开关行为（本机无可用设备），原生调用路径与 Android 侧既有插件机制一致。
+- 产物（本地重建，未上传 Release、不新增 tag，普通提交推送 `dev`/`master`）：
+  - `artifacts\LanPipe_0.1.3_x64-windows.exe`：10,725,376 B，SHA256 `0734630e1cf073051990e244c662013256009c953386edce912f188587e30470`；
+  - `artifacts\LanPipe_0.1.3_x86_64-linux`：8,780,376 B，SHA256 `6814ebef58ddd4ed1f93e9044d8e337167cb46b3300e2f1fa4f21c6d6a5a573b`；
+  - `artifacts\LanPipe_0.1.3_aarch64-linux`：8,133,264 B，SHA256 `72bb20fd2a2e104cf2a6bd21bb4f3d86e0298d4d6f383a274a3dff6d1f9d527a`；
+  - `artifacts\LanPipe_0.1.3_arm64-android.apk`：8,445,161 B，SHA256 `4e1990f5e66d829f55d77a9bcc1a2471b52da8564764559a0611f5af666940d6`；
+  - `artifacts\lanpipe-cli_0.1.3_x86_64-linux`：1,122,640 B，SHA256 `83477279870fd2fe4e5dfb46ebd1b1b466de42342f2c3189d34f1c2986129711`；
+  - `artifacts\lanpipe-cli_0.1.3_aarch64-linux`：1,028,072 B，SHA256 `630479766a2fb26c136c230d7e292fc9a4a184c6bf198db8d0fad023b356876b`；
+  - debug APK（`arm64`/`x86_64`）未随本轮重编，仍为 2026-12-18 构建。
+
+**环境注意（重要，验收必读）**
+- 本工作区 `F:\Projects` 被 DSH 沙箱附加了 `Everyone:(CI)(DENY)(S,DC)`、沙箱 SID 与 `Low Mandatory Level` ACL。把 LanPipe exe 放在 `F:\Projects` 及其子目录下运行时，WebView2 浏览器进程无法启动，`setup: window build FAILED: WebView2 error: WindowsError(Error { code: HRESULT(0x800700AA), message: "请求的资源在使用中。" })`；把同一 exe 放到 `%LOCALAPPDATA%\Programs\LanPipe\` 或 `F:\zztest2\` 等沙箱外目录即正常。**验收/日常运行请使用安装目录或工作区外路径**，勿据此判断程序缺陷。
+- `LANPIPE_STATE_DIR` 只重定向状态目录（journal 等），配置文件仍是 `%APPDATA%\LanPipe\config.json`；测试后已恢复 `disableHardwareAcceleration: false`。
+- WSL 中 `libwebkit2gtk-4.1-dev` / `libayatana-appindicator3-dev` 的 amd64 与 arm64 包互斥：切到 arm64 构建前需安装 arm64 包，切回 x64 构建前需重装 `:amd64`（`tools\build-linux.ps1 -Command deps` 只检查、不自动安装）。

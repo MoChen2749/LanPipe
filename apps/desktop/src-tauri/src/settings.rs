@@ -106,6 +106,77 @@ pub(crate) fn default_display_name() -> String {
     "LanPipe-Device".to_string()
 }
 
+/// 环境变量 `LANPIPE_DISABLE_HW_ACCEL`：所有桌面平台通用的临时强制开关，无需修改配置。
+pub fn env_disables_hardware_acceleration() -> bool {
+    crate::env_flag("LANPIPE_DISABLE_HW_ACCEL")
+}
+
+/// 当前进程生效的「禁用硬件加速」：环境变量优先，其次配置项（默认 false，即硬件加速开启）。
+pub fn hardware_acceleration_disabled(config: &AppConfig) -> bool {
+    env_disables_hardware_acceleration() || config.disable_hardware_acceleration
+}
+
+/// 运行期查询当前生效的「禁用硬件加速」（诊断页、材质切换等命令使用）。
+pub fn current_hardware_acceleration_disabled(app: &AppHandle) -> bool {
+    app.try_state::<SettingsState>()
+        .and_then(|state| {
+            state
+                .config
+                .lock()
+                .ok()
+                .map(|config| hardware_acceleration_disabled(&config))
+        })
+        .unwrap_or_else(env_disables_hardware_acceleration)
+}
+
+/// 启动早期（创建 WebView/窗口之前）预读配置里的「禁用硬件加速」。
+///
+/// Linux 需要在 GTK/WebKit 初始化前设置环境变量，此时 Tauri 状态尚未建立，因此按 `bootstrap`
+/// 相同的候选路径顺序只读探测：配置目录（`XDG_CONFIG_HOME`/`~/.config`）下的 `LanPipe[-实例]` →
+/// 可执行文件同目录 `config.json`。文件缺失或解析失败时返回 `false`（保持硬件加速默认开启）；
+/// 环境变量仍然优先。Windows/macOS/Android 不需要提前预读。
+pub fn peek_disable_hardware_acceleration(instance: Option<&str>) -> bool {
+    if env_disables_hardware_acceleration() {
+        return true;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let folder = match instance {
+            Some(name) if !name.is_empty() => format!("LanPipe-{name}"),
+            _ => "LanPipe".to_string(),
+        };
+        let mut candidates: Vec<PathBuf> = Vec::new();
+        if let Some(dir) = std::env::var_os("XDG_CONFIG_HOME").filter(|value| !value.is_empty()) {
+            candidates.push(PathBuf::from(dir).join(&folder).join("config.json"));
+        } else if let Some(home) = std::env::var_os("HOME").filter(|value| !value.is_empty()) {
+            candidates.push(
+                PathBuf::from(home)
+                    .join(".config")
+                    .join(&folder)
+                    .join("config.json"),
+            );
+        }
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(dir) = exe.parent() {
+                candidates.push(dir.join("config.json"));
+            }
+        }
+        for path in candidates {
+            if let Ok(text) = fs::read_to_string(&path) {
+                return serde_json::from_str::<AppConfig>(&text)
+                    .map(|config| config.disable_hardware_acceleration)
+                    .unwrap_or(false);
+            }
+        }
+        false
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = instance;
+        false
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AppConfig {
@@ -119,6 +190,8 @@ pub struct AppConfig {
     pub recent_peers: Vec<PeerEntry>,
     pub theme: String,
     pub language: String,
+    /// 禁用硬件加速（默认 false：开启硬件加速）。修改后桌面端重启生效；Android 立即生效。
+    pub disable_hardware_acceleration: bool,
 }
 
 impl Default for AppConfig {
@@ -134,6 +207,7 @@ impl Default for AppConfig {
             recent_peers: Vec::new(),
             theme: "system".to_string(),
             language: "zh-CN".to_string(),
+            disable_hardware_acceleration: false,
         }
     }
 }
@@ -629,5 +703,26 @@ mod tests {
                 assert_eq!(default_display_name(), expected);
             }
         }
+    }
+
+    #[test]
+    fn hardware_acceleration_defaults_to_enabled() {
+        let config = AppConfig::default();
+        assert!(!config.disable_hardware_acceleration);
+        assert!(!hardware_acceleration_disabled(&config));
+    }
+
+    #[test]
+    fn hardware_acceleration_flag_round_trips_camel_case() {
+        let mut config = AppConfig::default();
+        config.disable_hardware_acceleration = true;
+        let text = serde_json::to_string(&config).unwrap();
+        assert!(text.contains("\"disableHardwareAcceleration\":true"));
+        let parsed: AppConfig = serde_json::from_str(&text).unwrap();
+        assert!(parsed.disable_hardware_acceleration);
+        // 旧版本配置缺少该字段时必须回退默认值（开启硬件加速）。
+        let legacy = r#"{"displayName":"Old-PC"}"#;
+        let parsed: AppConfig = serde_json::from_str(legacy).unwrap();
+        assert!(!parsed.disable_hardware_acceleration);
     }
 }

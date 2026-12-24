@@ -444,6 +444,37 @@ pub async fn android_device_name(_app: tauri::AppHandle) -> Result<DeviceNameInf
     Err("android_device_name: 仅在 Android 可用".into())
 }
 
+/// Android：切换 WebView 硬件加速（设置项「禁用硬件加速」，立即生效，默认开启）。
+///
+/// 桌面端由 `settings::disable_hardware_acceleration` + 环境变量 / WebView2 参数处理，
+/// 此命令仅 Android 有实际动作，桌面端返回 `Ok(())` 以保持 `generate_handler!` 跨平台一致。
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub async fn android_set_hardware_acceleration(
+    app: tauri::AppHandle,
+    enabled: bool,
+) -> Result<(), String> {
+    use tauri::Manager as _;
+    let handle = app.state::<NativeBridge>().inner().handle.clone();
+    handle
+        .run_mobile_plugin_async::<serde_json::Value>(
+            "setHardwareAcceleration",
+            serde_json::json!({ "enabled": enabled }),
+        )
+        .await
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+pub async fn android_set_hardware_acceleration(
+    _app: tauri::AppHandle,
+    _enabled: bool,
+) -> Result<(), String> {
+    Ok(())
+}
+
 /// SAF 多选文件：返回拷贝到 `cacheDir/imports/<ts>/` 后的绝对路径。
 #[cfg(target_os = "android")]
 #[tauri::command]

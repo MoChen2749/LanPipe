@@ -84,6 +84,7 @@ function build(): HTMLElement {
   let discovery = settings?.network.discovery !== false;
   let theme = settings?.theme ?? "system";
   let language = settings?.language ?? "zh-CN";
+  let disableHwAccel = settings?.disableHardwareAcceleration === true;
 
   const nameInput = el("input", {
     class: "input",
@@ -184,6 +185,7 @@ function build(): HTMLElement {
           discovery,
           theme,
           language,
+          disableHardwareAcceleration: disableHwAccel,
         }),
     },
     t("settings.save"),
@@ -338,11 +340,37 @@ function build(): HTMLElement {
     ),
   );
 
+  const hwAccelInput = el("input", {
+    type: "checkbox",
+    id: "set-disable-hwaccel",
+  }) as HTMLInputElement;
+  hwAccelInput.checked = disableHwAccel;
+  hwAccelInput.addEventListener("change", () => {
+    disableHwAccel = hwAccelInput.checked;
+  });
+
   const appearanceCard = el(
     "section",
     { class: "card settings-card" },
     el("div", { class: "card-head" }, el("span", { class: "card-title", text: t("settings.group.appearance") })),
     el("div", { class: "grid-2" }, field(t("settings.theme"), themeControl), field(t("settings.language"), languageControl)),
+    el(
+      "label",
+      { class: "switch", id: "set-hwaccel-row" },
+      hwAccelInput,
+      el("span", { class: "track" }),
+      el(
+        "span",
+        { class: "switch-text" },
+        el("span", { text: t("settings.disableHwAccel") }),
+        el("small", {
+          class: "muted",
+          text: isAndroid
+            ? t("settings.disableHwAccelHintAndroid")
+            : t("settings.disableHwAccelHint"),
+        }),
+      ),
+    ),
   );
 
   const aboutCard = el(

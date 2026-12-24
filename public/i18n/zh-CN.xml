@@ -120,6 +120,18 @@
 
 
 
+  <string key="diagnostics.hardwareAcceleration">硬件加速</string>
+
+
+
+  <string key="diagnostics.hwEnabled">已开启</string>
+
+
+
+  <string key="diagnostics.hwDisabled">已禁用</string>
+
+
+
   <string key="diagnostics.shortId">短 ID</string>
 
 
@@ -594,6 +606,18 @@
 
 
 
+  <string key="settings.disableHwAccel">禁用硬件加速</string>
+
+
+
+  <string key="settings.disableHwAccelHint">默认开启硬件加速；关闭后保存并重启应用生效</string>
+
+
+
+  <string key="settings.disableHwAccelHintAndroid">默认开启硬件加速；关闭后立即使用软件渲染</string>
+
+
+
   <string key="toast.autostartOn">已加入开机启动</string>
 
 
@@ -792,6 +816,14 @@
 
 
   <string key="toast.saved">设置已保存</string>
+
+
+
+  <string key="toast.savedRestart">已保存，重启应用后生效</string>
+
+
+
+  <string key="toast.savedHwAccel">已保存，硬件加速设置已生效</string>
 
 
 

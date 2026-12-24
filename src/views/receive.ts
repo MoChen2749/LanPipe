@@ -70,6 +70,7 @@ function build(navigate: (route: Route) => void): { el: HTMLElement; update: () 
             discovery: settings?.network.discovery ?? true,
             theme: settings?.theme ?? "system",
             language: settings?.language ?? "zh-CN",
+            disableHardwareAcceleration: settings?.disableHardwareAcceleration ?? false,
           });
         },
       },

@@ -76,6 +76,32 @@ class MainActivity : TauriActivity() {
         @Volatile
         var insetsImeDp: Int = 0
             private set
+
+        /** WebView 引用，供设置项「禁用硬件加速」切换图层类型。 */
+        @Volatile
+        private var webViewRef: WebView? = null
+
+        /** 硬件加速开关（默认开启）；`setLayerType` 立即生效，重启后由前端按配置重新应用。 */
+        @Volatile
+        var hardwareAccelerationEnabled: Boolean = true
+            private set
+
+        fun setHardwareAcceleration(enabled: Boolean) {
+            hardwareAccelerationEnabled = enabled
+            val view = webViewRef
+            if (view != null) {
+                view.post { applyWebViewLayer(view, enabled) }
+            }
+            Log.i(TAG, "hardware acceleration " + if (enabled) "enabled" else "disabled")
+        }
+
+        private fun applyWebViewLayer(view: WebView, enabled: Boolean) {
+            // LAYER_TYPE_SOFTWARE 强制软件绘制；改回 LAYER_TYPE_NONE 恢复系统默认（硬件加速）。
+            view.setLayerType(
+                if (enabled) View.LAYER_TYPE_NONE else View.LAYER_TYPE_SOFTWARE,
+                null
+            )
+        }
     }
 
     private var webView: WebView? = null
@@ -121,6 +147,10 @@ class MainActivity : TauriActivity() {
     override fun onWebViewCreate(webView: WebView) {
         super.onWebViewCreate(webView)
         this.webView = webView
+        webViewRef = webView
+        if (!hardwareAccelerationEnabled) {
+            applyWebViewLayer(webView, false)
+        }
         val root = findViewById<View>(android.R.id.content) ?: webView
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
             val bars = insets.getInsets(
@@ -220,6 +250,7 @@ class MainActivity : TauriActivity() {
 
     override fun onDestroy() {
         releaseMulticastLock()
+        webViewRef = null
         webView = null
         super.onDestroy()
     }

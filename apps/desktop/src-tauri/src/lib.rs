@@ -95,8 +95,7 @@ pub(crate) fn log(msg: &str) {
 }
 
 /// 读取布尔环境变量（`1 / true / yes / on` 视为开启）。
-#[cfg(target_os = "linux")]
-fn env_flag(name: &str) -> bool {
+pub(crate) fn env_flag(name: &str) -> bool {
     matches!(
         std::env::var(name).as_deref().map(str::trim),
         Ok("1" | "true" | "TRUE" | "True" | "yes" | "YES" | "Yes" | "on" | "ON" | "On")
@@ -131,12 +130,13 @@ fn linux_prefers_software_gl() -> bool {
 /// - 关闭 WebKitGTK 的 DMABUF 渲染（Tauri 官方 Linux 图形排查项；ARM/NVIDIA/自研合成器上
 ///   该路径会在建窗后卡死或崩溃）；
 /// - NVIDIA/Tegra 或 Denial 合成器下再关闭加速合成（`WEBKIT_DISABLE_COMPOSITING_MODE=1`），
-///   其他环境保留 GL 加速。
+///   其他环境保留 GL 加速；
+/// - 设置项「禁用硬件加速」（或 `LANPIPE_DISABLE_HW_ACCEL=1`）同样关闭加速合成。
 ///
 /// 覆盖开关：`LANPIPE_LINUX_DMABUF=1` 重新启用 DMABUF；`LANPIPE_LINUX_GL=1` 强制保留加速合成；
 /// `LANPIPE_LINUX_SOFTWARE=1` 强制软件合成；`LANPIPE_GDK_BACKEND=x11` 强制走 XWayland。
 #[cfg(target_os = "linux")]
-fn prepare_linux_environment() {
+fn prepare_linux_environment(disable_hw_accel: bool) {
     if let Ok(backend) = std::env::var("LANPIPE_GDK_BACKEND") {
         let backend = backend.trim();
         if !backend.is_empty() {
@@ -148,7 +148,7 @@ fn prepare_linux_environment() {
     }
     let software = if env_flag("LANPIPE_LINUX_GL") {
         false
-    } else if env_flag("LANPIPE_LINUX_SOFTWARE") {
+    } else if env_flag("LANPIPE_LINUX_SOFTWARE") || disable_hw_accel {
         true
     } else {
         linux_prefers_software_gl()
@@ -348,17 +348,21 @@ pub fn run() {
     });
     log(&format!("LanPipe {} start", env!("CARGO_PKG_VERSION")));
     // Linux 必须在 GTK/WebKit 初始化前设置渲染相关环境变量；同时把环境写进日志便于排查。
+    // 「禁用硬件加速」需要在窗口创建前生效，因此这里先按配置候选路径预读一次。
     #[cfg(target_os = "linux")]
     {
-        prepare_linux_environment();
+        let disable_hw_accel =
+            settings::peek_disable_hardware_acceleration(instance_name().as_deref());
+        prepare_linux_environment(disable_hw_accel);
         log(&format!(
-            "linux env: session={:?} wayland={:?} display={:?} gdk_backend={:?} dmabuf_disabled={} compositing_disabled={}",
+            "linux env: session={:?} wayland={:?} display={:?} gdk_backend={:?} dmabuf_disabled={} compositing_disabled={} hw_accel_disabled={}",
             std::env::var("XDG_SESSION_TYPE").ok(),
             std::env::var("WAYLAND_DISPLAY").ok(),
             std::env::var("DISPLAY").ok(),
             std::env::var("GDK_BACKEND").ok(),
             std::env::var("WEBKIT_DISABLE_DMABUF_RENDERER").is_ok(),
             std::env::var("WEBKIT_DISABLE_COMPOSITING_MODE").is_ok(),
+            disable_hw_accel,
         ));
     }
     std::panic::set_hook(Box::new(|info| {
@@ -462,6 +466,7 @@ pub fn run() {
             mobile::android_pick_receive_tree,
             mobile::android_export_received,
             mobile::android_device_name,
+            mobile::android_set_hardware_acceleration,
             settings::latest_received_dir,
             settings::latest_received_files,
             mobile::android_open_path,
@@ -494,6 +499,18 @@ fn desktop_setup(
         Err(err) => log(&format!("setup: settings failed: {err}")),
     }
 
+    // 禁用硬件加速：Windows 下不启用透明窗口/DWM 材质并给 WebView2 加 --disable-gpu；
+    // Linux 已在 GTK 初始化前通过环境变量关闭加速合成；Android 由 MainActivity 单独处理。
+    let disable_hw_accel = settings::current_hardware_acceleration_disabled(app.handle());
+    log(&format!(
+        "setup: hardware acceleration {}",
+        if disable_hw_accel {
+            "disabled (software rendering)"
+        } else {
+            "enabled"
+        }
+    ));
+
     match tauri::async_runtime::block_on(net::start(app.handle())) {
         Ok(()) => log("setup: net started"),
         Err(err) => log(&format!("setup: net failed: {err}")),
@@ -518,8 +535,9 @@ fn desktop_setup(
     // 透明窗口只服务于 Windows 的 Mica/Acrylic。Linux 上没有系统材质可透出，
     // RGBA visual 反而会放大 WebKitGTK/自研合成器（如 Denial）的合成兼容问题：
     // 窗口停在 xdg-shell 初始 commit 之后不映射，表现为「命令行无回显、无界面」。
+    // 禁用硬件加速（Windows）时同样使用不透明窗口，走纯色背景。
     #[cfg(target_os = "windows")]
-    let builder = builder.transparent(true);
+    let builder = builder.transparent(!disable_hw_accel);
 
     // Linux 托盘（libappindicator/GTK 菜单）推迟到首屏加载、主循环已开始后再建，
     // 避免窗口映射前被托盘初始化卡住；LANPIPE_NO_TRAY=1 可完全跳过。
@@ -543,12 +561,26 @@ fn desktop_setup(
     });
 
     // 仅用于自动化验收：设置 LANPIPE_CDP=<port> 时开放 DevTools 协议端口。
+    // 禁用硬件加速时（Windows）追加 --disable-gpu；wry 在提供自定义参数时会替换其默认参数，
+    // 因此一并保留默认的 --disable-features，避免 SmartScreen 等干扰。
+    let mut browser_args: Vec<String> = Vec::new();
     if let Ok(port) = std::env::var("LANPIPE_CDP") {
         if !port.is_empty() {
-            window = window.additional_browser_args(&format!(
-                "--remote-debugging-port={port} --remote-allow-origins=http://127.0.0.1:{port}"
+            browser_args.push(format!("--remote-debugging-port={port}"));
+            browser_args.push(format!(
+                "--remote-allow-origins=http://127.0.0.1:{port}"
             ));
         }
+    }
+    #[cfg(target_os = "windows")]
+    if disable_hw_accel {
+        browser_args.push("--disable-gpu".to_string());
+        browser_args.push(
+            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection".to_string(),
+        );
+    }
+    if !browser_args.is_empty() {
+        window = window.additional_browser_args(&browser_args.join(" "));
     }
 
     log("setup: building window");
@@ -559,7 +591,12 @@ fn desktop_setup(
                 Ok(tauri::Theme::Dark) => "dark",
                 _ => "light",
             };
-            let backdrop = apply_backdrop(&window, startup_theme);
+            let backdrop = if disable_hw_accel {
+                log("backdrop: skipped (hardware acceleration disabled)");
+                "none"
+            } else {
+                apply_backdrop(&window, startup_theme)
+            };
             log(&format!(
                 "setup: window built, url={:?}, visible={:?}, backdrop={backdrop}",
                 window.url(),
@@ -622,6 +659,11 @@ fn diagnostics(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
         "webviewVersion": webview_runtime().unwrap_or_default(),
         "transparencyRegressed": transparency_regressed(),
         "backdrop": backdrop,
+        "hardwareAcceleration": if settings::current_hardware_acceleration_disabled(&app) {
+            "disabled"
+        } else {
+            "enabled"
+        },
         "configPath": config_path,
         "stateDir": state_dir.to_string_lossy(),
         "journalCount": journal_count,
@@ -1074,6 +1116,14 @@ fn backdrop_apply(
     state: tauri::State<'_, BackdropState>,
     mode: String,
 ) -> String {
+    use tauri::Manager;
+    // 禁用硬件加速时不使用系统透明材质，保持纯色窗口。
+    if settings::current_hardware_acceleration_disabled(window.app_handle()) {
+        if let Ok(mut guard) = state.0.lock() {
+            *guard = "none".to_string();
+        }
+        return "none".to_string();
+    }
     let resolved = match mode.as_str() {
         "dark" => "dark",
         "light" => "light",

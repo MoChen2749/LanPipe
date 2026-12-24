@@ -61,6 +61,22 @@ class LanPipeNativePlugin(private val appActivity: Activity) : Plugin(appActivit
     }
 
     // ------------------------------------------------------------------
+    // 禁用硬件加速：切换 WebView 图层类型（立即生效；默认开启）
+    // ------------------------------------------------------------------
+
+    @Command
+    fun setHardwareAcceleration(invoke: Invoke) {
+        val enabled = invoke.getArgs().optBoolean("enabled", true)
+        try {
+            MainActivity.setHardwareAcceleration(enabled)
+            invoke.resolve()
+        } catch (e: Exception) {
+            Log.w(TAG, "setHardwareAcceleration failed: $e")
+            invoke.reject("切换硬件加速失败: ${e.message}")
+        }
+    }
+
+    // ------------------------------------------------------------------
     // WindowInsets
     // ------------------------------------------------------------------
 

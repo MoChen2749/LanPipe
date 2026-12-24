@@ -426,6 +426,13 @@ Get-Content "$env:TEMP\LanPipe\lanpipe.log" -Tail 200
 
 同时说明操作系统版本、网络拓扑（有线/无线、是否跨网段、是否启用 VPN）、两端 LanPipe 版本，以及问题发生的时间点。
 
+### 5.12 界面黑屏、白屏、花屏或卡顿（硬件加速）
+
+- 设置 →「外观与语言」→「禁用硬件加速」（默认关闭，即默认开启硬件加速）。
+- 桌面端保存后需重启应用生效：Windows 改用不透明窗口、纯色背景并给 WebView2 加 `--disable-gpu`、跳过 Mica/Acrylic 材质；Linux 在 Gtk/WebKit 初始化前关闭加速合成（`WEBKIT_DISABLE_COMPOSITING_MODE=1`）。Android 立即切换 WebView 软件图层（`LAYER_TYPE_SOFTWARE`），无需重启。
+- 临时排障可设环境变量 `LANPIPE_DISABLE_HW_ACCEL=1` 强制禁用（不写配置，优先于配置）。
+- 诊断页「概览」的「硬件加速」行显示当前状态（启用 / 已禁用）。
+
 ## 6. 验证状态汇总
 
 | 项目 | 状态 |
@@ -441,4 +448,5 @@ Get-Content "$env:TEMP\LanPipe\lanpipe.log" -Tail 200
 | macOS 构建与运行 | 未验证 |
 | NSIS 静默安装 | 未通过，待查 |
 | 自动更新 | 已发布 v0.1.0/v0.1.1，检测与升级安装实测通过；自动下载安装未实现 |
+| 禁用硬件加速开关 | Windows 已实测（启用/禁用/恢复）；Linux x64 日志验证；Android 已构建、未在设备实测 |
 | 真实物理 1 GbE / 2.5 GbE 吞吐 | 未验证 |

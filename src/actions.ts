@@ -37,6 +37,13 @@ export async function loadBootstrap(): Promise<void> {
   setLocal(local);
   setConfigPath(configPath);
   if (isAndroid) await adoptAndroidDeviceName(settings);
+  // Android：WebView 图层类型要按配置在启动时应用一次（默认开启，仅分配置为禁用时切换软件渲染）。
+  if (isAndroid) {
+    const latest = getState().settings ?? settings;
+    void api
+      .androidSetHardwareAcceleration(!latest.disableHardwareAcceleration)
+      .catch(() => undefined);
+  }
   await refreshPeers();
 }
 
@@ -284,6 +291,7 @@ export async function saveSettings(patch: {
   discovery: boolean;
   theme: string;
   language: string;
+  disableHardwareAcceleration: boolean;
 }): Promise<void> {
   const current = getState().settings;
   if (!current) return;
@@ -296,11 +304,29 @@ export async function saveSettings(patch: {
     network: { ...current.network, discovery: patch.discovery },
     theme: patch.theme,
     language: patch.language,
+    disableHardwareAcceleration: patch.disableHardwareAcceleration,
   };
+  const hwAccelChanged =
+    patch.disableHardwareAcceleration !== current.disableHardwareAcceleration;
   await api.saveSettings(next);
   setSettings(next);
   await api.restartNet();
   await refreshPeers();
+  if (hwAccelChanged) {
+    if (isAndroid) {
+      try {
+        await api.androidSetHardwareAcceleration(!next.disableHardwareAcceleration);
+        toast(t("toast.savedHwAccel"));
+        return;
+      } catch {
+        /* 原生调用失败时仍按重启生效提示 */
+      }
+    }
+    // 桌面端：Linux 需在 GTK/WebKit 初始化前设置环境变量，Windows 需重建 WebView2，
+    // 因此统一提示重启应用后生效。
+    toast(t("toast.savedRestart"));
+    return;
+  }
   toast(t("toast.saved"));
 }
 

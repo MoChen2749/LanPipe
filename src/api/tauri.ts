@@ -12,6 +12,8 @@ export interface AppConfig {
   recentPeers: { addr: string; name: string }[];
   theme: string;
   language: string;
+  /** 禁用硬件加速（默认 false：开启硬件加速）。桌面端保存后重启生效，Android 立即生效。 */
+  disableHardwareAcceleration: boolean;
   /** 运行期补充：本机短 ID（由 local_info 填充，不落盘） */
   shortId?: string;
 }
@@ -166,6 +168,9 @@ export const api = {
     ),
   /** Android：本地网络访问权限状态（granted/denied/not_required/unknown）。 */
   androidLocalNetworkStatus: () => invoke<string>("android_local_network_status"),
+  /** Android：应用「禁用硬件加速」（切换 WebView 图层类型，立即生效）。 */
+  androidSetHardwareAcceleration: (enabled: boolean) =>
+    invoke<void>("android_set_hardware_acceleration", { enabled }),
   backdropInfo: () => invoke<string>("backdrop_info"),
   backdropApply: (mode: string) => invoke<string>("backdrop_apply", { mode }),
   windowShadow: () => invoke<boolean>("window_shadow"),

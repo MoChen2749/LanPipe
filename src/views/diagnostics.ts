@@ -19,6 +19,7 @@ interface Diagnostics {
   webviewVersion?: string;
   transparencyRegressed?: boolean;
   backdrop: string;
+  hardwareAcceleration?: string;
   configPath?: string | null;
   stateDir: string;
   journalCount: number;
@@ -138,6 +139,12 @@ export function mountDiagnostics(container: HTMLElement): () => void {
               ),
               row(t("diagnostics.backdrop"), data.backdrop || "none"),
             ]),
+        row(
+          t("diagnostics.hardwareAcceleration"),
+          data.hardwareAcceleration === "disabled"
+            ? t("diagnostics.hwDisabled")
+            : t("diagnostics.hwEnabled"),
+        ),
         row(t("diagnostics.shortId"), `#${data.shortId ?? "000"}`),
         row(t("diagnostics.deviceId"), data.deviceId),
         row(t("diagnostics.config"), data.configPath ?? "-"),
