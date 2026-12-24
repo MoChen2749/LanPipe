@@ -6,9 +6,11 @@
 
 ### 修复
 
-- 修复 Linux 上「禁用硬件加速」开关关闭（默认）时界面仍然卡顿的问题：此前会在 NVIDIA/Tegra 或 Denial 合成器环境下自动强制软件合成，导致开关开/关都走软件绘制；现在默认保留 WebKitGTK 的 GL 加速合成，仅在开启「禁用硬件加速」（或 `LANPIPE_DISABLE_HW_ACCEL=1`、`LANPIPE_LINUX_SOFTWARE=1`）时才关闭加速合成。硬件加速默认仍关闭 DMABUF 渲染以保持窗口映射兼容，`LANPIPE_LINUX_DMABUF=1` 可尝试启用 DMABUF。详见 `AGENT.md` §16.44。
-- 修复 Linux 桌面（Wayland 合成器，ARM64 的 Denial 等）下窗口不显示、命令行无回显的问题：Linux 不再启用 Windows Mica/Acrylic 专用的透明窗口；默认禁用 WebKitGTK 的 DMABUF 渲染；托盘初始化推迟到首屏加载之后（`LANPIPE_NO_TRAY=1` 可跳过）；启动日志与 panic 同时回显到 stderr，并把渲染相关环境写入日志便于排查。详见 `AGENT.md` §16.41。
+- 修复 Linux 上「禁用硬件加速」开关关闭（默认）时界面仍然卡顿的问题：此前会在 NVIDIA/Tegra 或 Denial 合成器环境下自动强制软件合成，且默认关闭 DMABUF 渲染，导致默认模式在 ARM 设备上掉帧明显。现在默认保留 WebKitGTK 的 GL 加速合成并**默认开启 DMABUF 渲染**（`LANPIPE_LINUX_DMABUF=0` 或 `LANPIPE_LINUX_DMABUF_OFF=1` 可关闭）；仅 NVIDIA/Tegra 驱动仍自动回退软件合成（`LANPIPE_LINUX_GL=1` 可强制 GL），仅在开启「禁用硬件加速」（或 `LANPIPE_DISABLE_HW_ACCEL=1`、`LANPIPE_LINUX_SOFTWARE=1`）时才关闭加速合成。启动时清除外部注入的 `WEBKIT_DISABLE_*=0/false/off` 与残留的禁用变量，避免桌面快捷方式环境变量强制软件渲染。详见 `AGENT.md` §16.44。
+- 修复 Linux 桌面（Wayland 合成器，ARM64 的 Denial 等）下窗口不显示、命令行无回显的问题：Linux 不再启用 Windows Mica/Acrylic 专用的透明窗口；托盘初始化推迟到首屏加载之后（`LANPIPE_NO_TRAY=1` 可跳过）；启动日志与 panic 同时回显到 stderr，并把渲染相关环境写入日志便于排查。详见 `AGENT.md` §16.41。
+- 优化 Linux 桌面动效：页面入场动画（整页 fade/rise/scale）在 Linux 上关闭（`<html data-motion="lite">`），页面切换直接呈现；hover、进度条、导航指示条等小过渡保留，缓解 WebKitGTK 在 ARM/低端 GPU 上整页重绘导致的掉帧。详见 `AGENT.md` §16.44。
 - Linux/macOS 默认设备名改为读取系统主机名（兜底当前用户名），不再是占位名 `LanPipe-Device`：旧配置中的占位名会在首次启动时自动迁移并写回；CLI 自测发送（`--send`）也携带主机名，接收端「来自设备」不再显示「未知设备」。详见 `AGENT.md` §16.42。
+- 修复同时启动 WSL Linux 构建（如 `build.bat linux` 与 `build.bat linux-arm64`）时共用同一个临时构建脚本与源码目录、导致脚本被覆盖或源码被重写而构建失败/重编的问题：不同架构改用独立的 WSL 源码目录（`/root/lanpipe-src-<arch>`）与构建脚本（`target/cache/tmp/wsl-build-<arch>.sh`）。
 
 ### 新增
 

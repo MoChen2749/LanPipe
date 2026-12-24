@@ -218,7 +218,7 @@ ARCH=arm64 bash tools/build-linux.sh desktop
 
 注意：
 
-- 已验证：WSL2 Ubuntu 24.04 下构建成功并在 WSLg 中启动，中文渲染正常（`docs/screenshots/linux-wslg.png`）；原生 Linux 桌面机未验证；ARM64 桌面已交叉构建（ELF aarch64），尚未在 ARM 设备上运行验证；
+- 已验证：WSL2 Ubuntu 24.04 下构建成功并在 WSLg 中启动，中文渲染正常（`docs/screenshots/linux-wslg.png`）；ARM64 桌面已由测试端在小米平板 6（Denial/Wayland，ARM64）上运行并完成渲染对比（见 `AGENT.md` §16.44）；其他原生 Linux 桌面机未逐一验证；
 - 材质：Mica/Acrylic 为 Windows 实现，Linux 走普通 GTK 窗口；
 - 二进制不会自动注册桌面项、托盘图标依赖桌面环境的 AppIndicator 支持。
 - 默认设备名：Windows 取计算机名；Linux/macOS 取系统主机名（没有时回退当前用户名），首次启动即写入配置；旧配置里的占位名 `LanPipe-Device` 会在 Linux/macOS 首次启动时自动迁移为真实名称；可在「设置 → 设备显示名」修改。
@@ -226,7 +226,7 @@ ARCH=arm64 bash tools/build-linux.sh desktop
 **Linux 桌面排障（Wayland / ARM）**
 
 - 启动日志同时输出到终端与 `$TMPDIR/LanPipe/lanpipe.log`（默认 `/tmp/LanPipe/lanpipe.log`）；异常退出时 panic 也会回显。
-- 默认关闭 WebKitGTK 的 DMABUF 渲染；在 NVIDIA/Tegra 或 Denial 合成器下自动回退软件合成。可用环境变量覆盖：`LANPIPE_LINUX_DMABUF=1`（恢复 DMABUF）、`LANPIPE_LINUX_GL=1`（强制保留 GL 合成）、`LANPIPE_LINUX_SOFTWARE=1`（强制软件合成）、`LANPIPE_GDK_BACKEND=x11`（强制 XWayland）、`LANPIPE_NO_TRAY=1`（跳过托盘）。
+- 默认保留 WebKitGTK 的 GL 加速合成并启用 DMABUF 渲染；仅在 NVIDIA/Tegra 设备上自动回退软件合成，不再因 Denial 等合成器环境变量自动软件化。环境变量覆盖：`LANPIPE_LINUX_DMABUF=0` 或 `LANPIPE_LINUX_DMABUF_OFF=1`（关闭 DMABUF）、`LANPIPE_LINUX_GL=1`（强制保留 GL 合成）、`LANPIPE_LINUX_SOFTWARE=1`（强制软件合成）、`LANPIPE_DISABLE_HW_ACCEL=1`（等同开启「禁用硬件加速」）、`LANPIPE_GDK_BACKEND=x11`（强制 XWayland）、`LANPIPE_NO_TRAY=1`（跳过托盘）。
 - 若窗口仍不显示，请附上 `lanpipe.log` 与桌面环境信息（`XDG_SESSION_TYPE`、`XDG_CURRENT_DESKTOP`、GPU/驱动）反馈。
 
 ## 3. macOS（未验证）
@@ -430,7 +430,7 @@ Get-Content "$env:TEMP\LanPipe\lanpipe.log" -Tail 200
 
 - 设置 →「外观与语言」→「禁用硬件加速」（默认关闭，即默认开启硬件加速）。
 - 桌面端保存后需重启应用生效：Windows 改用不透明窗口、纯色背景并给 WebView2 加 `--disable-gpu`、跳过 Mica/Acrylic 材质；Linux 在 Gtk/WebKit 初始化前关闭加速合成（`WEBKIT_DISABLE_COMPOSITING_MODE=1`）。Android 立即切换 WebView 软件图层（`LAYER_TYPE_SOFTWARE`），无需重启。
-- Linux 桌面默认保留 WebKitGTK 的 GL 加速合成，并关闭 DMABUF 渲染以兼容 ARM/自研合成器；若界面仍卡顿，可试 `LANPIPE_LINUX_DMABUF=1`（启用 DMABUF）。若默认硬件加速下出现窗口不显示/黑屏，请改用 `LANPIPE_LINUX_SOFTWARE=1`（或开启「禁用硬件加速」后重启），并把 `/tmp/LanPipe/lanpipe.log` 中 `linux env:` 与 `setup:` 行反馈。
+- Linux 桌面默认保留 WebKitGTK 的 GL 加速合成并启用 DMABUF 渲染（在 ARM/Denial 等环境下资源占用最低、帧率最稳；旧版 `LANPIPE_LINUX_DMABUF=1` 仍兼容）。若出现黑屏/花屏，可试 `LANPIPE_LINUX_DMABUF=0` 关闭 DMABUF；若界面仍卡顿，请确认桌面环境没有注入 `LANPIPE_LINUX_SOFTWARE=1` 或 `WEBKIT_DISABLE_COMPOSITING_MODE=1`（`=0` 会被忽略），也可设 `LANPIPE_LINUX_GL=1` 强制 GL 合成。若默认硬件加速下出现窗口不显示/黑屏，请改用 `LANPIPE_LINUX_SOFTWARE=1`（或开启「禁用硬件加速」后重启），并把 `/tmp/LanPipe/lanpipe.log` 中 `linux env:` 与 `setup:` 行反馈。Linux 桌面会自动启用轻量动效（关闭页面入场动画），以降低 WebKitGTK 的整页重绘开销。
 - 临时排障可设环境变量 `LANPIPE_DISABLE_HW_ACCEL=1` 强制禁用（不写配置，优先于配置）。
 - 诊断页「概览」的「硬件加速」行显示当前状态（启用 / 已禁用）。
 
@@ -449,5 +449,5 @@ Get-Content "$env:TEMP\LanPipe\lanpipe.log" -Tail 200
 | macOS 构建与运行 | 未验证 |
 | NSIS 静默安装 | 未通过，待查 |
 | 自动更新 | 已发布 v0.1.0/v0.1.1，检测与升级安装实测通过；自动下载安装未实现 |
-| 禁用硬件加速开关 | Windows 已实测（启用/禁用/恢复）；Linux x64 日志验证（默认 GL 合成、禁用时软件合成）；Linux ARM 待真机验证；Android 已构建、未在设备实测 |
+| 禁用硬件加速开关 | Windows 已实测（启用/禁用/恢复）；Linux x64 日志验证（默认 GL 合成 + DMABUF、禁用时软件合成）；Linux ARM 由测试端真机数据验证（DMABUF 最优模式，见 AGENT §16.44）；Android 已构建、未在设备实测 |
 | 真实物理 1 GbE / 2.5 GbE 吞吐 | 未验证 |

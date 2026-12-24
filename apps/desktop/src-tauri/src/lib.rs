@@ -102,20 +102,43 @@ pub(crate) fn env_flag(name: &str) -> bool {
     )
 }
 
+/// 环境变量显式为关闭（`0 / false / no / off`）。
+#[cfg(target_os = "linux")]
+fn env_off(name: &str) -> bool {
+    matches!(
+        std::env::var(name).as_deref().map(str::trim),
+        Ok("0" | "false" | "FALSE" | "False" | "no" | "NO" | "No" | "off" | "OFF" | "Off")
+    )
+}
+
+/// 是否 NVIDIA/Tegra 显卡（这些设备的 WebKitGTK GL 合成容易在建窗后卡死或崩溃）。
+#[cfg(target_os = "linux")]
+fn nvidia_or_tegra() -> bool {
+    [
+        "/sys/module/nvidia",
+        "/sys/module/nvgpu",
+        "/proc/driver/nvidia/version",
+        "/sys/module/tegra_drm",
+    ]
+    .iter()
+    .any(|path| std::path::Path::new(path).exists())
+}
+
 /// Linux 启动前设置 WebKitGTK 渲染相关环境变量（必须在 GTK/WebKit 初始化之前调用）。
 ///
 /// 默认（硬件加速开启）：
-/// - 保留 WebKitGTK 默认的 GL 加速合成。**不再**按 NVIDIA/Tegra/Denial 环境自动回退软件合成：
-///   那样会让「禁用硬件加速」开关关着也仍走软件绘制，在 ARM/Tegra 平板上界面明显卡顿；
-/// - 仅关闭 DMABUF 渲染（Tauri 官方 Linux 图形排查项；ARM/NVIDIA/自研合成器上该路径容易在
-///   建窗后卡死或崩溃，导致窗口不映射）。
+/// - 保留 WebKitGTK 的 GL 加速合成与 DMABUF 渲染（实测 ARM 平板 + Adreno 上比软件合成 /
+///   关闭 DMABUF 快约一倍，交互期 CPU 少约 40%）；
+/// - 仅在 NVIDIA/Tegra 上自动回退软件合成（`LANPIPE_LINUX_GL=1` 可强制保留加速合成）。
 ///
 /// 设置项「禁用硬件加速」（或 `LANPIPE_DISABLE_HW_ACCEL=1`、`LANPIPE_LINUX_SOFTWARE=1`）开启时：
 /// 关闭加速合成（`WEBKIT_DISABLE_COMPOSITING_MODE=1`）并强制关闭 DMABUF，走软件绘制。
 ///
-/// 覆盖开关：`LANPIPE_LINUX_DMABUF=1` 在硬件加速开启时恢复 DMABUF；
+/// 覆盖开关：`LANPIPE_LINUX_DMABUF_OFF=1`（或 `LANPIPE_LINUX_DMABUF=0`）关闭 DMABUF；
 /// `LANPIPE_LINUX_GL=1` 强制保留加速合成；`LANPIPE_LINUX_SOFTWARE=1` 强制软件合成；
 /// `LANPIPE_GDK_BACKEND=x11` 强制走 XWayland。
+/// 外部注入的 `WEBKIT_DISABLE_*=0/false/off` 会被清掉，避免旧的排查脚本留下「值为 0 却仍被
+/// WebKit 当成开启」的残留。
 #[cfg(target_os = "linux")]
 fn prepare_linux_environment(disable_hw_accel: bool) {
     if let Ok(backend) = std::env::var("LANPIPE_GDK_BACKEND") {
@@ -124,16 +147,44 @@ fn prepare_linux_environment(disable_hw_accel: bool) {
             std::env::set_var("GDK_BACKEND", backend);
         }
     }
+    for key in [
+        "WEBKIT_DISABLE_DMABUF_RENDERER",
+        "WEBKIT_DISABLE_COMPOSITING_MODE",
+    ] {
+        if env_off(key) {
+            std::env::remove_var(key);
+        }
+    }
     let software = if env_flag("LANPIPE_LINUX_GL") {
         false
     } else {
-        env_flag("LANPIPE_LINUX_SOFTWARE") || disable_hw_accel
+        env_flag("LANPIPE_LINUX_SOFTWARE") || disable_hw_accel || nvidia_or_tegra()
     };
-    if software || !env_flag("LANPIPE_LINUX_DMABUF") {
+    let dmabuf_off =
+        software || env_flag("LANPIPE_LINUX_DMABUF_OFF") || env_off("LANPIPE_LINUX_DMABUF");
+    if dmabuf_off {
         std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    } else if std::env::var("WEBKIT_DISABLE_DMABUF_RENDERER").is_ok() {
+        // 清理外部遗留的 WEBKIT_DISABLE_DMABUF_RENDERER=1（旧的排查脚本）
+        std::env::remove_var("WEBKIT_DISABLE_DMABUF_RENDERER");
     }
     if software {
         std::env::set_var("WEBKIT_DISABLE_COMPOSITING_MODE", "1");
+    } else if std::env::var("WEBKIT_DISABLE_COMPOSITING_MODE").is_ok() {
+        std::env::remove_var("WEBKIT_DISABLE_COMPOSITING_MODE");
+    }
+}
+
+/// 当前进程实际是否走软件渲染：设置/环境变量禁用了硬件加速，或 Linux 上已关闭 WebKit 合成
+/// （NVIDIA/Tegra 自动回退、`LANPIPE_LINUX_SOFTWARE=1` 等）。用于日志与诊断页状态行。
+fn software_rendering_active(disable_hw_accel: bool) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        disable_hw_accel || std::env::var("WEBKIT_DISABLE_COMPOSITING_MODE").is_ok()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        disable_hw_accel
     }
 }
 
@@ -483,7 +534,7 @@ fn desktop_setup(
     let disable_hw_accel = settings::current_hardware_acceleration_disabled(app.handle());
     log(&format!(
         "setup: hardware acceleration {}",
-        if disable_hw_accel {
+        if software_rendering_active(disable_hw_accel) {
             "disabled (software rendering)"
         } else {
             "enabled"
@@ -638,7 +689,9 @@ fn diagnostics(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
         "webviewVersion": webview_runtime().unwrap_or_default(),
         "transparencyRegressed": transparency_regressed(),
         "backdrop": backdrop,
-        "hardwareAcceleration": if settings::current_hardware_acceleration_disabled(&app) {
+        "hardwareAcceleration": if software_rendering_active(
+            settings::current_hardware_acceleration_disabled(&app),
+        ) {
             "disabled"
         } else {
             "enabled"

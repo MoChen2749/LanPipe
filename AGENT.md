@@ -1339,7 +1339,7 @@ ot_required），诊断页新增「本地网络权限」行：已授予 / 未授
 
 **脚本改动（保持 ANSI/GBK+CRLF；`build-linux.sh` UTF-8 LF；修改请用 Python 读写再回写编码）**
 - `tools/package.ps1`：新增 `Get-PlatformTargetDir`/`Get-BuildCacheDir`；`Initialize-Toolchain` 设 `CARGO_HOME=target\cache\cargo-home`；`Ensure-Frontend` 支持 `-ForceFrontend`（`Test-FrontendFresh` 判断 `dist\index.html` 是否比 `apps/desktop/src`、`index.html`、`vite.config.*`、`package.json` 新）；`Build-Windows`/`Build-WindowsArm64`/`Build-Msi`/`Build-Linux*`/`Build-Android` 改用新缓存目录；`Build-Msi` 不再依赖 `apps\desktop\src-tauri\target`；新增 `Reset-AndroidBuildProducts`（每次 Android 构建前清 `gen\android\app\build`、`gen\android\build`、`.gradle`、`.kotlin`、`buildSrc\{build,.gradle}`、`app\src\main\jniLibs`，保留 `target\Android_*_target` 与 `target\cache`）；`Test-ApkAbi` 把 Rust 目标名映射为 APK 内 ABI 目录（`aarch64`/`arm64`→`arm64-v8a`、`x86_64`→`x86_64`、`armv7`→`armeabi-v7a`、`i686`→`x86`）；`Invoke-Clean` 新增 `-IncludeCache`（对应 `-All`），默认保留平台 target 与 `target\cache`（仅清 `cache\tmp\{apk-tmp,work}` 等临时物），清 `dist`、`dist-linux`、`dist-bin`、旧布局缓存目录、旧 `*.log`、`artifacts\` 内容（保留 `.keys`）；帮助文案更新。
-- `tools/build-linux.ps1`：`CARGO_TARGET_DIR=target/Linux_<arch>_target`；`Build-Cli` 交叉时传 `CARGO_HOME`；WSL 共享缓存 `target/cache/cargo-home`（`CARGO_HOME` 传入）；WSL 脚本生成到 `target\cache\tmp\wsl`；`-SkipFrontend` 已构建前端时 `SKIP_FRONTEND=1` 并跳过 rsync 的 `dist`；`Invoke-InWsl` 排除 `target`、`target-linux`、`target-arm64`、`dist-linux`、`dist-bin`、`artifacts` 等。
+- `tools/build-linux.ps1`：`CARGO_TARGET_DIR=target/Linux_<arch>_target`；`Build-Cli` 交叉时传 `CARGO_HOME`；WSL 共享缓存 `target/cache/cargo-home`（`CARGO_HOME` 传入）；WSL 脚本按架构生成到 `target\cache\tmp\wsl-build-<arch>.sh`、源码目录按架构独立为 `/root/lanpipe-src-<arch>`（避免并发构建互相覆盖）；`-SkipFrontend` 已构建前端时 `SKIP_FRONTEND=1` 并跳过 rsync 的 `dist`；`Invoke-InWsl` 排除 `target`、`target-linux`、`target-arm64`、`dist-linux`、`dist-bin`、`artifacts` 等。
 - `tools/build-linux.sh`：`CARGO_HOME` 默认 `$ROOT/target/cache/cargo-home`；`CARGO_TARGET_DIR` 按 `ARCH` 指向 `target/Linux_*_target`；`cmd_bundle`/`cmd_clean` 路径同步；`SKIP_FRONTEND=1` 跳过前端构建。
 - `tools/clean.ps1`：`-All` 清理增加 `jniLibs` 与 Android 构建中间目录；头注释更新「默认保留编译缓存」（仍不删 `.git`/源码/锁文件/`.keys`/`artifacts` 目录）。
 - `tools/clean-check.ps1`：允许的缓存目录列表加入 `jniLibs` 等新路径。
@@ -1472,23 +1472,39 @@ ot_required），诊断页新增「本地网络权限」行：已授予 / 未授
 - `LANPIPE_STATE_DIR` 只重定向状态目录（journal 等），配置文件仍是 `%APPDATA%\LanPipe\config.json`；测试后已恢复 `disableHardwareAcceleration: false`。
 - WSL 中 `libwebkit2gtk-4.1-dev` / `libayatana-appindicator3-dev` 的 amd64 与 arm64 包互斥：切到 arm64 构建前需安装 arm64 包，切回 x64 构建前需重装 `:amd64`（`tools\build-linux.ps1 -Command deps` 只检查、不自动安装）。
 
-### 16.44 Linux 默认恢复 GPU 合成（修复「禁用硬件加速」关闭时仍卡顿）（2026-12-24）
+### 16.44 Linux 渲染默认恢复 DMABUF 合成与轻量动效（2026-12-24/25 更新）
 
-**用户反馈**：`禁用硬件加速` 默认关闭（默认开启硬件加速），但在 Linux ARM（NVIDIA Tegra 平板 + Denial 合成器）上界面反而变卡；补充「不管开不开都卡」。
+**背景与用户反馈**
+- 2026-12-24：`禁用硬件加速` 默认关闭时，用户在 Linux ARM（NVIDIA Tegra 平板 + Denial 合成器）反馈界面反而变卡；补充「不管开不开都卡」。第一次修复（`ba73933`）去掉了 Denial 自动软件回退，但默认仍关闭 DMABUF，用户仍反馈「还是很卡」。
+- 2026-12-25：测试端在小米平板 6（Arch Linux ARM、Denial/Wayland、Adreno、2880×1800@120Hz scale 2）用 5 种模式各测 60 秒逐秒帧率（`outputs.zip` 的《LanPipe_渲染模式测试记录》，25fps 为测试采样上限）：
+  - `LANPIPE_LINUX_DMABUF=1`（GL 合成 + DMABUF 开启，即测试记录里的「最优模式」）：4/5、~25fps、交互 CPU 5.6s（其余 9.1–10.1s）——唯一流畅组合；
+  - 默认（GL 合成 + DMABUF 关闭）：3/5，切换/滚动 ~12–14fps，使用 10.0s；
+  - 软件合成（默认 + `LANPIPE_LINUX_SOFTWARE=1` / 开启禁用硬件加速）：2/5；`LANPIPE_GDK_BACKEND=x11`：2–3/5（启动最快但滚动 ~9fps）。
+  - Denial 的 `settings.json` 给 `LanPipe.desktop` 注入了 `LANPIPE_LINUX_SOFTWARE=1`、`WEBKIT_DISABLE_COMPOSITING_MODE=0`、`GDK_BACKEND=wayland`、`LD_LIBRARY_PATH=/home/liang/.local/lib/lanpipe`，从桌面图标启动会强制软件模式；测试统一用 `/tmp/lp-test/LanPipe_0.1.3_aarch64-linux` 绕开。
+- 结论：卡顿来自两处——(1) 默认关闭 DMABUF；(2) 页面入场动画（400–500ms fade/rise/scale + 100–220ms 延迟）在 WebKitGTK/ARM 上整页重绘掉帧（最优模式首帧 169ms、过渡 668ms；数据页 ~398ms 异步重绘后动画到 ~730ms）。
 
-**原因**：§16.41 引入的 `linux_prefers_software_gl()` 在 NVIDIA/Tegra/Denial 环境下无条件设置 `WEBKIT_DISABLE_COMPOSITING_MODE=1`，与设置项无关——开关关闭时仍是软件合成，开启时同样软件合成，因此两边都卡。
+**修复（`apps/desktop/src-tauri/src/lib.rs`、`src/platform.ts`、`src/styles/motion.css`）**
+- `prepare_linux_environment(disable_hw_accel)`（GTK/WebKit 初始化前调用）新语义：
+  - 默认（硬件加速开启且非 NVIDIA/Tegra）：保留 GL 合成 + **开启 DMABUF**（不设置 `WEBKIT_DISABLE_DMABUF_RENDERER`，并清除外部注入的 `WEBKIT_DISABLE_*`，其中 `=0/false/no/off` 视为未禁用）；不再因 Denial 环境变量自动软件合成。
+  - `nvidia_or_tegra()` 仅看 `/sys/module/nvidia|nvgpu`、`/proc/driver/nvidia/version`、`/sys/module/tegra_drm` 自动回退软件合成；`LANPIPE_LINUX_GL=1` 可强制 GL。
+  - 软件合成：`disable_hw_accel`（设置 / `LANPIPE_DISABLE_HW_ACCEL=1`）或 `LANPIPE_LINUX_SOFTWARE=1` → 设置 `WEBKIT_DISABLE_COMPOSITING_MODE=1` 并关闭 DMABUF。
+  - 关闭 DMABUF：`LANPIPE_LINUX_DMABUF=0` 或 `LANPIPE_LINUX_DMABUF_OFF=1`（旧 `LANPIPE_LINUX_DMABUF=1` 强制开启仍生效）。
+  - 新增 `software_rendering_active(disable_hw_accel)`：Linux 额外检查 `WEBKIT_DISABLE_COMPOSITING_MODE` 是否已设置；`setup:` 日志与诊断页「硬件加速」据此显示实际渲染状态。
+- 前端：`src/platform.ts` 新增 `isLinux`（非 Android 且 UA 含 Linux），`applyPlatform()` 设置 `<html data-motion="lite">`；`motion.css` 在 `:root[data-motion="lite"]` 下关闭页面入场与滑动动画（`animation: none !important`），保留 hover、进度条、导航指示条等小过渡。
 
-**修复（`apps/desktop/src-tauri/src/lib.rs` `prepare_linux_environment`）**
-- 删除 `linux_prefers_software_gl()` 的自动回退：默认（硬件加速开启）= 保留 WebKitGTK 的 GL 加速合成 + 仅关闭 DMABUF 渲染（`WEBKIT_DISABLE_DMABUF_RENDERER=1`）。
-- 「禁用硬件加速」、`LANPIPE_DISABLE_HW_ACCEL=1` 或 `LANPIPE_LINUX_SOFTWARE=1` 时才设置 `WEBKIT_DISABLE_COMPOSITING_MODE=1` 并强制关闭 DMABUF，走软件绘制。
-- `LANPIPE_LINUX_GL=1` 仍可强制 GL；`LANPIPE_LINUX_DMABUF=1` 在硬件加速开启时恢复 DMABUF（若出现窗口不显示可取消该变量）。
+**验证**
+- WSL Ubuntu 24.04 + Xvfb `:99`（`GDK_BACKEND=x11`、`LANPIPE_NO_TRAY=1`、x86_64 release）：
+  - 默认：`linux env: ... dmabuf_disabled=false compositing_disabled=false hw_accel_disabled=false`、`setup: hardware acceleration enabled`、窗口 `visible=Ok(true)`；
+  - `LANPIPE_LINUX_SOFTWARE=1`：`dmabuf_disabled=true compositing_disabled=true`（`hw_accel_disabled=false`，因设置项未禁用）、`setup: hardware acceleration disabled (software rendering)`；`LANPIPE_DISABLE_HW_ACCEL=1` 与配置 `disableHardwareAcceleration:true`：另 `hw_accel_disabled=true`；窗口 `visible=Ok(true)`；
+  - 模拟 Denial 注入 `XDG_CURRENT_DESKTOP=Denial XDG_SESSION_DESKTOP=Denial WEBKIT_DISABLE_COMPOSITING_MODE=0`：保持 `compositing_disabled=false`（不再自动软件，`=0` 被清除）；
+  - `LANPIPE_LINUX_DMABUF=0` / `LANPIPE_LINUX_DMABUF_OFF=1`：仅 `dmabuf_disabled=true`；`LANPIPE_LINUX_GL=1` + 软件：`compositing_disabled=false`；外部 `WEBKIT_DISABLE_DMABUF_RENDERER=1` 被清除后 `dmabuf_disabled=false`；
+  - arm64 产物 qemu 冒烟（无显示环境，tao 在 `event_loop.rs:219` 预期 panic 前已打印 env）：默认 `dmabuf_disabled=false compositing_disabled=false hw_accel_disabled=false`；`LANPIPE_DISABLE_HW_ACCEL=1` → `true/true/true`。
+  - 模拟 NVIDIA：`/sys/module/nvidia` 不存在时由单元测试覆盖判定函数；真机 NVIDIA/Tegra 未实测。
+- 产物（本地重建，未新增 tag、不重发 Release）：`artifacts\LanPipe_0.1.3_x86_64-linux`、`artifacts\LanPipe_0.1.3_aarch64-linux` 见下方哈希；`lanpipe-cli_0.1.3_*` 未重编。
+- Windows/Android 二进制未重编（本次仅 Linux 分支与前端；`motion.css`/`platform.ts` 影响桌面端，Windows 上 `data-motion="full"` 行为不变）。
+- 真机 Denial 建议：移除桌面快捷方式环境里的 `LANPIPE_LINUX_SOFTWARE` 与 `WEBKIT_DISABLE_COMPOSITING_MODE`（`=0` 现已自动忽略，`=1` 仍会强制软件），或设置 `LANPIPE_LINUX_GL=1`；确认日志 `linux env: ... dmabuf_disabled=false compositing_disabled=false hw_accel_disabled=false`。
 
-**验证（WSL Ubuntu 24.04 + Xvfb `:99`，`GDK_BACKEND=x11`、`LANPIPE_NO_TRAY=1`，x86_64 release）**
-- 默认配置：`linux env: ... dmabuf_disabled=true compositing_disabled=false hw_accel_disabled=false`、`setup: hardware acceleration enabled`、`setup: window built ... visible=Ok(true)`。
-- 模拟 Denial（`XDG_CURRENT_DESKTOP=Denial XDG_SESSION_DESKTOP=Denial`）：仍为 `compositing_disabled=false`（修复前为 true）。
-- `LANPIPE_DISABLE_HW_ACCEL=1` / 配置 `disableHardwareAcceleration: true`：`dmabuf_disabled=true compositing_disabled=true hw_accel_disabled=true`、`setup: hardware acceleration disabled (software rendering)`、`backdrop: skipped`、窗口 `visible=Ok(true)`。
-- `LANPIPE_LINUX_GL=1` + 配置禁用：`compositing_disabled=false`；`LANPIPE_LINUX_DMABUF=1`：`dmabuf_disabled=false`。
-- 产物（本地重建，未新增 tag、不重发 Release）：`artifacts\LanPipe_0.1.3_x86_64-linux` 8,779,096 B，SHA256 `042f90cdf51a835f5baea82409d62de7b3a13a584f8d8faa7306ffe95acf3e45`；`artifacts\LanPipe_0.1.3_aarch64-linux` 8,133,264 B，SHA256 `46ebbd81d619d509a55a2adc539a5a7ef58c5220b901f612336df891b2128d17`——以 `build.bat linux` / `build.bat linux-arm64` 重新产出。
-- Windows/Android 二进制未变（本次仅改动 `cfg(target_os = "linux")` 分支），未重编；`public/i18n` 与前端无改动。
-- aarch64 产物在 WSL（qemu-user 模拟）下启动确认：`dmabuf_disabled=true compositing_disabled=false hw_accel_disabled=false`、`setup: hardware acceleration enabled`（仅验证环境变量与启动流程，未验证真机合成性能）。
-- 说明：真机 NVIDIA Tegra/Denial 的合成性能未能在本机实测；如默认硬件加速下恢复窗口不显示，可用 `LANPIPE_LINUX_SOFTWARE=1` 或 `LANPIPE_GDK_BACKEND=x11` 并反馈 `linux env:`/`setup:` 日志。
+**产物 SHA256（2026-12-25 重建）**
+- `artifacts\LanPipe_0.1.3_x86_64-linux`：8,781,144 B，`5460351e4658622b5de4e27f3b658c6e793cf0a2ad84b27d2fbf93e492b98c10`
+- `artifacts\LanPipe_0.1.3_aarch64-linux`：8,133,264 B，`4b3a57624995b7077664ddbaf12d46cf2319083015e28b56173c2463ddaac2ab`
+- `lanpipe-cli_0.1.3_*` 未重编（x86_64 `83477279…9711`、aarch64 `63047976…876b`）。

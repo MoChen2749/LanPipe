@@ -137,6 +137,15 @@
   }
 }
 
+/* Linux 轻量动效（`<html data-motion="lite">`）：WebKitGTK 在 ARM/低端 GPU 上做整页
+ * fade/rise/scale 重绘会明显掉帧，页面切换直接呈现（hover、进度条、导航指示条等小过渡保留）。 */
+:root[data-motion="lite"] .content.view-enter,
+:root[data-motion="lite"] .content.view-enter *,
+:root[data-motion="lite"] .content.view-slide-forward,
+:root[data-motion="lite"] .content.view-slide-back {
+  animation: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .content.view-enter .page-head,
   .content.view-enter .send-grid,

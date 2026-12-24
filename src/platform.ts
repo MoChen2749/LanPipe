@@ -20,6 +20,12 @@ export const platform: Platform =
 
 export const isAndroid = platform === "android";
 
+/**
+ * Linux 桌面（Tauri + WebKitGTK）：合成性能有限（ARM 平板/SBC 上实测动画只有 25–40fps），
+ * 页面切换的入场动画会放大掉帧；用于开启「轻量动效」（见 motion.css `[data-motion="lite"]`）。
+ */
+export const isLinux = !isAndroid && /Linux/i.test(navigator.userAgent);
+
 /** 粗指针/无 hover 设备（Android 手机和平板恒为 true，桌面触屏 Windows 设备也可能为 true）。 */
 export const isTouch =
   typeof window.matchMedia === "function"
@@ -43,4 +49,6 @@ export function applyPlatform(): void {
   const root = document.documentElement;
   root.dataset.platform = platform;
   root.dataset.blur = supportsBackdropFilter() && isAndroid ? "1" : "0";
+  // Linux：页面切换不做整页入场动画（避免 WebKitGTK 整页重绘掉帧）；hover/进度条等小过渡保留
+  root.dataset.motion = isLinux ? "lite" : "full";
 }

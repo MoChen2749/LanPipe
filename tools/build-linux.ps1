@@ -289,18 +289,19 @@ fi
     $outWsl = ConvertTo-WslPath $hostOutDir
 
     $scriptBody = $scriptBody.Replace('__SRC__', $sourceWsl)
-    $scriptBody = $scriptBody.Replace('__DST__', $script:WslSourceDir)
+    $wslDstDir = $script:WslSourceDir + '-' + $script:ArchName
+    $scriptBody = $scriptBody.Replace('__DST__', $wslDstDir)
     $scriptBody = $scriptBody.Replace('__OUT__', $outWsl)
     $scriptBody = $scriptBody.Replace('__COMMAND__', $bashCommand)
     $scriptBody = $scriptBody.Replace("`r`n", "`n")
 
     $tmpDir = Join-Path $script:CacheRoot 'tmp'
     if (-not (Test-Path -LiteralPath $tmpDir)) { New-Item -ItemType Directory -Force -Path $tmpDir | Out-Null }
-    $shPath = Join-Path $tmpDir 'wsl-build.sh'
+    $shPath = Join-Path $tmpDir ('wsl-build-' + $script:ArchName + '.sh')
     [System.IO.File]::WriteAllText($shPath, $scriptBody, (New-Object System.Text.UTF8Encoding($false)))
     $shWsl = ConvertTo-WslPath $shPath
 
-    Write-Detail ('WSL 源目录：' + $sourceWsl + ' -> ' + $script:WslSourceDir)
+    Write-Detail ('WSL 源目录：' + $sourceWsl + ' -> ' + $wslDstDir)
     & $script:WslExe -d $distro -u root -- bash $shWsl
     $code = $LASTEXITCODE
     if ($null -eq $code) { $code = 0 }
