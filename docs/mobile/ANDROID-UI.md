@@ -17,7 +17,7 @@
 | 圆角 | 控件 4dp / 卡片 8dp / 浮层 8dp / 底部 Sheet 顶部 16dp / 胶囊 999dp | Fluent 2 形状规范（4/2/8/12）；Sheet 16dp 是 Fluent 12dp 与 M3 28dp 的折中，28dp 太"Material" |
 | 字号 | 正文 14sp/20sp、页标题 22sp/28sp（平板 26sp/32sp）、卡片标题 15sp/20sp、导航标签 11sp | 中文正文桌面 13px 在手机偏小；Fluent 2 Body 1 = 14/20，正好可用 |
 | 边到边 | `targetSdk 35` 起系统强制 edge-to-edge，必须做 insets：Kotlin 插件读 `WindowInsets` → CSS 变量 `--android-inset-top/bottom` → `.app-root` 三行栅格 | Android 15/16 不再允许退出 edge-to-edge；`env(safe-area-inset-*)` 在 WebView 里值不可靠，需原生量测 |
-| 文件选择 | SAF：`ACTION_OPEN_DOCUMENT`（多选文件）+ `ACTION_OPEN_DOCUMENT_TREE`（文件夹），**不用** `MANAGE_EXTERNAL_STORAGE` | 现有 `actions.ts` 的 `open()` 已是 Tauri dialog 插件，Android 走 SAF；无存储权限弹窗 |
+| 文件选择 | 入口仍为 SAF：`ACTION_OPEN_DOCUMENT`（多选文件）+ `ACTION_OPEN_DOCUMENT_TREE`（文件夹）；若已授予「所有文件访问」（`MANAGE_EXTERNAL_STORAGE`）则直接返回真实路径（零拷贝），否则后台流式拷贝到应用私有目录并做清单校验 | 已落地实现见 `AGENT.md` §16.45：不强制申请该权限，仅在用户授予后走直读；未授权时保证导入完整性与可复用 |
 | 桌面元素 | 隐藏窗口按钮/拖动区/双击最大化/状态栏/材质开关/开机自启/防火墙/更新检查；`info-pop` 的 IP 信息合并进诊断页 | 桌面专有能力或 Android 无对应概念 |
 
 ---
