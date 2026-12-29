@@ -40,6 +40,17 @@ export interface PathSummary {
   bytes: number;
 }
 
+/** Android 导入进度（扫描 / 拷贝 / 校验）；桌面端恒为 inactive。 */
+export interface PickProgress {
+  active: boolean;
+  phase: "scan" | "copy" | "verify" | "done" | "error" | "";
+  files: number;
+  totalFiles: number;
+  bytes: number;
+  totalBytes: number;
+  message: string;
+}
+
 export type TransferEvent =
   | {
       kind: "incoming";
@@ -124,12 +135,14 @@ export const api = {
   scanLastOctet: (octet: number, port?: number) =>
     invoke<PeerView[]>("scan_last_octet", { octet, port }),
   revealPath: (path: string) => invoke<void>("reveal_path", { path }),
-  /** Android：SAF 多选文件，原生侧把 content:// 拷到应用缓存后返回本地绝对路径。 */
+  /** Android：SAF 多选文件，可直读时零拷贝，否则原生侧后台拷到应用缓存后返回本地绝对路径。 */
   androidPickFiles: () => invoke<string[]>("android_pick_files"),
   /** Android：取走系统分享进来的文件（已拷到缓存，取走即清空）。 */
   androidTakeSharedPaths: () => invoke<string[]>("android_take_shared_paths"),
-  /** Android：SAF 选择目录，原生侧整棵目录树拷到应用缓存后返回本地绝对路径。 */
+  /** Android：SAF 选择目录，可直读时零拷贝返回原始目录，否则后台拷贝/校验后返回本地绝对路径。 */
   androidPickFolder: () => invoke<string[]>("android_pick_folder"),
+  /** Android：读取目录/文件导入进度（轮询）。 */
+  androidPickProgress: () => invoke<PickProgress>("android_pick_progress"),
   /** 默认接收目录（Android 为应用专属目录）。 */
   defaultDownloadDir: () => invoke<string>("default_download_dir_path"),
   /** 下载目录里最近一次接收的根目录（没有则为 null）。 */

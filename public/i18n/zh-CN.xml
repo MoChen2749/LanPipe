@@ -294,6 +294,12 @@
 
   <string key="send.pickFolder">选择文件夹</string>
 
+  <string key="send.import.scan">正在扫描文件夹（已扫描 {files} 个文件）…</string>
+
+  <string key="send.import.copy">正在导入大文件夹 {percent}% · {files}/{total} 个文件，请稍候…</string>
+
+  <string key="send.import.verify">正在校验导入的文件…</string>
+
 
 
   <string key="send.staged.empty">尚未选择内容</string>
@@ -930,6 +936,5 @@
   <string key="settings.about.sideload">通过应用商店或 APK 更新</string>
 
 </resources>
-
 
 

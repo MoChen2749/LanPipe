@@ -580,7 +580,14 @@ fn latest_received_dir_by_mtime(app: &AppHandle) -> Result<Option<String>, Strin
 }
 
 #[tauri::command]
-pub fn summarize_paths(paths: Vec<String>) -> Result<StagedSummary, String> {
+pub async fn summarize_paths(paths: Vec<String>) -> Result<StagedSummary, String> {
+    // 大目录（数万文件）遍历耗时可达数秒；放到阻塞线程池，避免占住 Tauri 主线程导致界面无响应。
+    tauri::async_runtime::spawn_blocking(move || summarize_paths_blocking(paths))
+        .await
+        .map_err(|e| format!("统计失败: {e}"))?
+}
+
+fn summarize_paths_blocking(paths: Vec<String>) -> Result<StagedSummary, String> {
     let mut summary = StagedSummary { files: 0, bytes: 0 };
     for raw in paths {
         let path = PathBuf::from(raw);

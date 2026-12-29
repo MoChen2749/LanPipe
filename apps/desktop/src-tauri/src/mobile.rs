@@ -51,6 +51,28 @@ struct PathsResponse {
     paths: Vec<String>,
 }
 
+/// Android 侧目录/文件导入进度（扫描 / 拷贝 / 校验）。桌面端返回 `active=false`。
+#[cfg_attr(desktop, allow(dead_code))]
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PickProgress {
+    #[serde(default)]
+    pub active: bool,
+    /// `scan` | `copy` | `verify` | `done` | `error`
+    #[serde(default)]
+    pub phase: String,
+    #[serde(default)]
+    pub files: u64,
+    #[serde(default)]
+    pub total_files: u64,
+    #[serde(default)]
+    pub bytes: u64,
+    #[serde(default)]
+    pub total_bytes: u64,
+    #[serde(default)]
+    pub message: String,
+}
+
 /// 已注册的 Kotlin 原生插件句柄（仅 Android）。
 #[cfg(target_os = "android")]
 #[derive(Clone)]
@@ -475,7 +497,7 @@ pub async fn android_set_hardware_acceleration(
     Ok(())
 }
 
-/// SAF 多选文件：返回拷贝到 `cacheDir/imports/<ts>/` 后的绝对路径。
+/// SAF 多选文件：可直读共享存储时零拷贝返回原始路径，否则后台流式拷入缓存后返回绝对路径。
 #[cfg(target_os = "android")]
 #[tauri::command]
 pub async fn android_pick_files(app: tauri::AppHandle) -> Result<Vec<String>, String> {
@@ -494,7 +516,7 @@ pub async fn android_pick_files(_app: tauri::AppHandle) -> Result<Vec<String>, S
     Err("android_pick_files: 仅在 Android 可用".into())
 }
 
-/// SAF 选择目录：把整个目录树拷贝到 `cacheDir/imports/<ts>/<目录名>/` 后返回该目录绝对路径。
+/// SAF 选择目录：可直读共享存储时零拷贝返回原始目录；否则后台拷贝/校验到应用私有目录后返回绝对路径。
 #[cfg(target_os = "android")]
 #[tauri::command]
 pub async fn android_pick_folder(app: tauri::AppHandle) -> Result<Vec<String>, String> {
@@ -511,6 +533,25 @@ pub async fn android_pick_folder(app: tauri::AppHandle) -> Result<Vec<String>, S
 #[tauri::command]
 pub async fn android_pick_folder(_app: tauri::AppHandle) -> Result<Vec<String>, String> {
     Err("android_pick_folder: 仅在 Android 可用".into())
+}
+
+/// 读取 Android 导入进度（扫描/拷贝/校验）。前端在选择文件/文件夹后轮询，用于提示大目录的导入进度；
+/// 桌面端返回 `active=false`。
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub async fn android_pick_progress(app: tauri::AppHandle) -> Result<PickProgress, String> {
+    use tauri::Manager as _;
+    let handle = app.state::<NativeBridge>().inner().handle.clone();
+    handle
+        .run_mobile_plugin_async::<PickProgress>("pickProgress", serde_json::json!({}))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+pub async fn android_pick_progress(_app: tauri::AppHandle) -> Result<PickProgress, String> {
+    Ok(PickProgress::default())
 }
 
 /// 取走系统分享进来的文件（已由 Kotlin 拷到 `cacheDir/imports/shared-<ts>/`）。

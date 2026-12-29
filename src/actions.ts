@@ -106,21 +106,46 @@ export function handleTransferEvent(event: Parameters<typeof applyTransferEvent>
 export async function stagePaths(paths: string[]): Promise<void> {
   const incoming = paths.filter(Boolean);
   if (incoming.length === 0) return;
-  const merged = [...new Set([...getState().staged, ...incoming])];
+  const prev = getState();
+  const merged = [...new Set([...prev.staged, ...incoming])];
+  // 只统计新增（或被重新选择）的条目：已有条目的统计结果直接复用，避免大目录被反复遍历。
+  const targets = merged.filter((p) => incoming.includes(p) || !prev.stagedDetail[p]);
   try {
-    const summary = await api.summarizePaths(merged);
     // 每个顶层条目单独统计：逐文件进度需要「该条目总字节数」作分母
     const detail: Record<string, StagedEntrySize> = {};
+    for (const p of merged) {
+      const cached = prev.stagedDetail[p];
+      if (cached && !incoming.includes(p)) detail[p] = cached;
+    }
     await Promise.all(
-      merged.map(async (path) => {
+      targets.map(async (path) => {
         try {
-          const own = await api.summarizePaths([path]);
-          detail[path] = { files: own.files, bytes: own.bytes };
+          detail[path] = await api.summarizePaths([path]);
         } catch {
           /* 统计失败时退回整体汇总 */
         }
       }),
     );
+    let files = 0;
+    let bytes = 0;
+    let missing = false;
+    for (const p of merged) {
+      const own = detail[p];
+      if (own) {
+        files += own.files;
+        bytes += own.bytes;
+      } else {
+        missing = true;
+      }
+    }
+    let summary: { files: number; bytes: number } = { files, bytes };
+    if (missing) {
+      try {
+        summary = await api.summarizePaths(merged);
+      } catch {
+        /* 保留部分汇总 */
+      }
+    }
     setStaged(merged, summary, detail);
   } catch (err) {
     toast(String(err));
@@ -142,8 +167,50 @@ export function removeStaged(path: string): void {
   void api.summarizePaths(next).then((summary) => setStaged(next, summary, detail));
 }
 
+/**
+ * Android 导入进度提示：选择文件/文件夹后轮询原生导入进度（扫描/拷贝/校验），
+ * 用 Toast 持续显示；大目录拷贝在后台线程执行，界面保持可响应。
+ */
+function startImportProgress(): () => void {
+  let stopped = false;
+  let timer = 0;
+  const tick = async () => {
+    if (stopped) return;
+    try {
+      const p = await api.androidPickProgress();
+      if (stopped) return;
+      if (p.active) {
+        if (p.phase === "scan") {
+          toast(t("send.import.scan", { files: String(p.files) }));
+        } else if (p.phase === "copy") {
+          const total = Math.max(p.totalFiles, p.files);
+          const percent = total > 0 ? Math.min(100, Math.round((p.files / total) * 100)) : 0;
+          toast(
+            t("send.import.copy", {
+              percent: String(percent),
+              files: String(p.files),
+              total: String(total),
+            }),
+          );
+        } else if (p.phase === "verify") {
+          toast(t("send.import.verify"));
+        }
+      }
+    } catch {
+      /* 进度查询失败不影响导入本身 */
+    }
+    if (!stopped) timer = window.setTimeout(tick, 300);
+  };
+  timer = window.setTimeout(tick, 300);
+  return () => {
+    stopped = true;
+    window.clearTimeout(timer);
+  };
+}
+
 export async function pickFiles(): Promise<void> {
   if (isAndroid) {
+    const stopProgress = startImportProgress();
     try {
       const paths = await api.androidPickFiles();
       if (paths.length > 0) await stagePaths(paths);
@@ -154,6 +221,8 @@ export async function pickFiles(): Promise<void> {
       if (import.meta.env.DEV) console.warn("[lanpipe] android_pick_files failed", err);
       toast(String(err));
       return;
+    } finally {
+      stopProgress();
     }
   }
   const picked = await open({ multiple: true, directory: false });
@@ -163,6 +232,7 @@ export async function pickFiles(): Promise<void> {
 
 export async function pickFolder(): Promise<void> {
   if (isAndroid) {
+    const stopProgress = startImportProgress();
     try {
       const paths = await api.androidPickFolder();
       if (paths.length > 0) await stagePaths(paths);
@@ -171,6 +241,8 @@ export async function pickFolder(): Promise<void> {
       if (import.meta.env.DEV) console.warn("[lanpipe] android_pick_folder failed", err);
       toast(String(err));
       return;
+    } finally {
+      stopProgress();
     }
   }
   const picked = await open({ multiple: false, directory: true });

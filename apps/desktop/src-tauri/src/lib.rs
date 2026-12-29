@@ -492,6 +492,7 @@ pub fn run() {
             mobile::android_public_download_dir,
             mobile::android_pick_files,
             mobile::android_pick_folder,
+            mobile::android_pick_progress,
             mobile::android_take_shared_paths,
             mobile::android_pick_receive_tree,
             mobile::android_export_received,

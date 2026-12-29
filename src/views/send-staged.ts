@@ -61,11 +61,18 @@ function aggregateProgress(
     size: detail[path]?.bytes ?? 0,
     matched: false,
   }));
-  const indexByBase = new Map<string, number>();
+  // 后端 `collect_entries` 对同名顶层条目按顺序命名为 `name`、`name(2)`、`name(3)`…
+  // 这里按同样的规则建立「进度路径首段 → 暂存下标」映射，避免同名条目互相串行累计
+  // （否则第一条的 done 会超过自身总字节数、第二条永远为 0）。
+  const indexByHead = new Map<string, number>();
+  const usedNames = new Map<string, number>();
   const indexByPath = new Map<string, number>();
   staged.forEach((path, index) => {
-    const base = baseName(path).replace(/\\/g, "/").toLowerCase();
-    if (!indexByBase.has(base)) indexByBase.set(base, index);
+    const base = baseName(path).replace(/\\/g, "/");
+    const count = (usedNames.get(base) ?? 0) + 1;
+    usedNames.set(base, count);
+    const head = count === 1 ? base : `${base}(${count})`;
+    indexByHead.set(head.toLowerCase(), index);
     indexByPath.set(path.replace(/\\/g, "/").toLowerCase(), index);
   });
   for (const item of Object.values(files)) {
@@ -73,9 +80,7 @@ function aggregateProgress(
     const absolute = indexByPath.get(normalized.toLowerCase());
     const slash = normalized.indexOf("/");
     const head = slash === -1 ? normalized : normalized.slice(0, slash);
-    const dedupe = /^(.*)\(\d+\)$/.exec(head);
-    const relative = indexByBase.get((dedupe ? dedupe[1] : head).toLowerCase());
-    const index = absolute ?? relative;
+    const index = absolute ?? indexByHead.get(head.toLowerCase());
     if (index === undefined) continue;
     const row = rows[index];
     row.done += item.done;

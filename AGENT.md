@@ -1508,3 +1508,31 @@ ot_required），诊断页新增「本地网络权限」行：已授予 / 未授
 - `artifacts\LanPipe_0.1.3_x86_64-linux`：8,781,144 B，`5460351e4658622b5de4e27f3b658c6e793cf0a2ad84b27d2fbf93e492b98c10`
 - `artifacts\LanPipe_0.1.3_aarch64-linux`：8,133,264 B，`4b3a57624995b7077664ddbaf12d46cf2319083015e28b56173c2463ddaac2ab`
 - `lanpipe-cli_0.1.3_*` 未重编（x86_64 `83477279…9711`、aarch64 `63047976…876b`）。
+
+### 16.45 Android 大文件夹导入重写（零拷贝 + 后台流式拷贝 + 清单校验，2026-12-30）
+
+**问题（用户反馈）**：安卓端选择大文件夹时可能加载过慢/应用无响应被系统杀、加载文件不完整、多次导入每次结果不同（哈希对不上）；原实现把所有文件复制到 `cacheDir/imports/<ts>/`，且在 SAF 回调主线程上同步递归，失败静默跳过、无完整性校验。
+
+**实现（`LanPipeNativePlugin.kt`、`mobile.rs`、`lib.rs`、`settings.rs`、`src/actions.ts`、`src/api/tauri.ts`、`src/views/send-staged.ts`、`public/i18n/zh-CN.xml`）**
+- 直读零拷贝：具备共享存储访问权时（Android 11+ `MANAGE_EXTERNAL_STORAGE`；Android 9- `READ_EXTERNAL_STORAGE`；Android 10 不直读）`pickFiles`/`pickFolder` 直接返回真实 `/storage/...` 路径（`directFileForUri`/`directPathForDocId`，canonical 校验防越界），不复制缓存、不占额外空间。
+- 后台导入：`runImport()` 把扫描/拷贝放到单线程 `importWorker`（`lanpipe-import`），完成后回主线程 resolve/reject，不再阻塞 Activity 回调；取消选择立即返回空列表。
+- 目录导入（无直读权限时）：
+  1) `collectTree` 只读元数据（documentId/displayName/mime/size/mtime），按「name 小写 → 原名 → docId」稳定排序，深度 >24 直接报错；每层 `uniqueName` 生成确定性安全名（大小写不敏感去重 `name (2).ext`）；`sanitizeName` 改为按 UTF-8 ≤180 字节截断（原按 120 字符截断，中文名可超 255 字节导致创建失败）。
+  2) 以清单（`rel\tdocId\tsize\tmtime` 行）SHA-256 前 16 位为导入目录 `filesDir/imports/<key>/<rootName>`；若已有目录通过 `verifyExisting`（逐文件存在+大小）且 `.lanpipe-import` 内容一致则直接复用。
+  3) 否则检查可用空间（保留 5%），拷贝到 `imports/<key>.tmp`：`copyTreeEntries` 256KB 缓冲、逐文件字节进度、失败重试 1 次、大小校验；`verifyTree` 逐项核对；写入 `.lanpipe-import` 后 `renameTo` 原子改名为 `<key>`；任何失败删除 `.tmp` 并整体失败，绝不返回半成品。
+  4) `pruneImports` 删除旧 `.tmp` 并只保留最近 8 个已完成导入（当前导入始终保留）；`runImport` 开始前 `cleanupStaleImportTemps` 清理上次异常中断留下的 `.tmp`。
+- 文件多选（无直读权限时）：按 256KB 流式写入 `cacheDir/imports/<ts>-n/`（避免同毫秒冲突），失败删除半成品并报错；`querySize` 用于进度。
+- 进度：Kotlin `PickProgress{active,phase,files,totalFiles,bytes,totalBytes,message}`（`progressRef`）+ `@Command pickProgress`；Rust `mobile::android_pick_progress` 转发（桌面端返回默认）；前端 `startImportProgress()` 每 300ms 轮询，用 Toast 显示 `send.import.scan` / `send.import.copy`（`正在导入大文件夹 X% · n/total 个文件，请稍候…`）/ `send.import.verify`。
+- 统计异步：`settings::summarize_paths` 改 `async` + `spawn_blocking`；`stagePaths` 只重新统计新增/重选条目、复用已有 `stagedDetail`，个别条目统计失败时回退整体统计。
+- 同名暂存条目逐文件进度：`aggregateProgress` 按后端 `collect_entries` 的命名规则（`name`、`name(2)`…）建立「进度路径首段 → 暂存下标」映射，修复同名条目进度全部汇总到第一行（`done` 超过总字节数）的问题。
+
+**验证（模拟器 `lianyu-api35`：Android 15/API 35、x86_64、软件模拟；APK 为本次重编的 debug 包）**
+- 测试目录 `/sdcard/Download/bigtree`：2402 个文件、40 个目录、3,580,655 B；含中文名、空格名、大小写同名 `same.txt`/`Same.txt`、超长中文名。
+- 拷贝路径（未授予「所有文件访问」）：`pickFolder: scan done: 2402 file(s), 40 dir(s), 3580655 byte(s)`；模拟器上逐文件经 SAF 拷贝共 10 分 28 秒（约 3.8 文件/秒），期间界面保持响应并显示 Toast `正在导入大文件夹 X% · n/2402 个文件`；结束日志 `verifyTree: 2402 file(s), 3580655 byte(s) ok`、`import: done`；导入目录 `files/imports/0148a8b4341c33e6/bigtree`（清单哈希前 16 位），暂存显示 1 项、2,402 文件、3.41 MiB（`docs/mobile/android-import-progress.png`、`android-import-staged.png`）。
+- 重复导入：再次选择同一目录，扫描 0.5s 后直接 `pickFolder: reuse .../0148a8b4341c33e6/bigtree (2402 file(s))`，不重新拷贝；多次导入结果一致。
+- 哈希校验：安卓端从导入目录发送到 PC（`lanpipe-cli recv --dest recv-test --udp 15310 --tcp 15311`）：`RECEIVED files=2402 bytes=3580655 elapsed_ms=25250`；接收树与原 `bigtree` 逐文件 SHA-256、相对路径、大小完全一致（2402/2402，0 缺失、0 多余）。
+- 直读路径：`appops set com.lanpipe.desktop MANAGE_EXTERNAL_STORAGE allow` 后选择同一目录，日志 `pickFolder: direct path /storage/emulated/0/Download/bigtree`，立即 `import: done`，无拷贝、无等待。
+- 同时发送「导入路径」与「真实路径」两项（同名去重）：接收端得到 `bigtree` 与 `bigtree(2)`，`RECEIVED files=4804 bytes=7161310 elapsed_ms=62428`；两棵接收树均与原树完全一致（2402 文件 / 3,580,655 B / 内容一致），验证了直读路径可读与同名条目后端去重。
+- 同名条目逐文件进度修复复测（重编 debug APK）：暂存 `bigtree`（2,402 文件 / 3.41 MiB，直读 `Download/bigtree`）与 `bigtree`（60 文件 / 92.1 KiB，直读 `Download/alt/bigtree`）；发送中截图 `docs/mobile/android-same-name-progress.png` 显示两行各自独立进度（首行 390 KiB / 3.41 MiB 带进度条，第二行 0 B / 92.1 KiB）；接收 `INCOMING root=LanPipe-1798564838 files=2462 bytes=3674994`、`RECEIVED files=2462 bytes=3674994 elapsed_ms=56227`；`cmp_tree` 校验 `bigtree` 与原树一致、`bigtree(2)` 与原 `bigtree/dir00`（60 文件）内容集合/相对路径完全一致。
+- 构建：`npm run build`、`tools/check-i18n.mjs`（used=225 defined=251 missing none）通过；`cargo check --release --features custom-protocol -p lanpipe`（Windows 目标）通过；Android 重新构建：`artifacts\LanPipe_0.1.3_x86_64-android-debug.apk`（SHA256 `fdae480305717c65560196d392bd22eeb87e24a27074c3138ad57ba45d4a8d9c`）、`artifacts\LanPipe_0.1.3_arm64-android.apk`（8,502,505 B，SHA256 `67111379fa98d21ee4d437277361c0d7e3cde2d10425f455ac41061c81137c86`；release APK 使用 debug keystore 签名，仅供安装测试）。
+- 已知限制：未授予「所有文件访问」时只能逐文件经 SAF 读取，超大目录耗时且占用应用私有目录空间（仅保留最近 8 次导入）；建议大目录先在「设置」开启「所有文件访问」以走直读零拷贝。真机建议用新的 `arm64` release APK 复测。
