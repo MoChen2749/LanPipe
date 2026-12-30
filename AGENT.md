@@ -1548,7 +1548,9 @@ ot_required），诊断页新增「本地网络权限」行：已授予 / 未授
 - 构建：`npm run build`、`tools/check-i18n.mjs`（used=225 defined=251 missing none）通过；`cargo check --release --features custom-protocol -p lanpipe`（Windows 目标）通过；Android 重新构建：`artifacts\LanPipe_0.1.3_x86_64-android-debug.apk`（SHA256 `fdae480305717c65560196d392bd22eeb87e24a27074c3138ad57ba45d4a8d9c`）、`artifacts\LanPipe_0.1.3_arm64-android.apk`（8,502,505 B，SHA256 `67111379fa98d21ee4d437277361c0d7e3cde2d10425f455ac41061c81137c86`；release APK 使用 debug keystore 签名，仅供安装测试）。
 - 已知限制：未授予「所有文件访问」时只能逐文件经 SAF 读取，超大目录耗时且占用应用私有目录空间（仅保留最近 8 次导入）；建议大目录先在「设置」开启「所有文件访问」以走直读零拷贝。真机建议用新的 `arm64` release APK 复测。
 
-### 16.46 Android 零暂存发送方案（2026-12-30，实施中）
+### 16.46 Android 零暂存发送方案（2026-12-30）
+
+**现状**：已实施并完成 x86_64 模拟器验证（直读零暂存 + SAF `content://` 按需 FD 均已发送到 PC 并校验树哈希一致）。§16.45 的 `files/imports`、`cache/imports` 拷贝/校验/复用逻辑已删除（旧目录在应用启动时清理），仅保留其后台扫描、确定性命名（`sanitizeName`/`uniqueName`）与进度上报经验。
 
 **背景**：用户指出「暂存违背 0 暂存、直接传输大文件、高速的初衷」，要求 Android 端免暂存方案（最低 Android 10，核心是 0 暂存、压低存储与内存占用）。§16.45 的导入拷贝路径（未授「所有文件访问」时逐文件 SAF 拷贝到 `files/imports/`，模拟器 2402 文件/3.58 MB 耗时 10 分 28 秒）与分享 Intent 拷缓存（`cacheDir/imports/shared-*`）正是需要被取代的对象。
 
@@ -1561,3 +1563,10 @@ ot_required），诊断页新增「本地网络权限」行：已授予 / 未授
 - **风险与边界**：部分云盘 provider 返回非可 seek 的 pipe（我们顺序读，无影响）；`size=-1`/`mtime` 缺失（fstat/0）；FD 生命周期（所有权交 Rust，错误/取消/重试依赖 RAII 关闭，压测检查 `/proc/<pid>/fd` 无泄漏）；授权失效/文件移动 → 明确报错；小文件大量 open 开销（4 并发下每文件 0.2–1 ms，后续可优化）。
 - **性能预估**：读取与直读同量级（无用户态拷贝）；2402 文件打开开销约 0.5–2 s，对比现拷贝 10 分 28 秒；选择阶段仅扫描（2402 文件约 1 s）；零额外磁盘占用。
 - **调研依据**：完整调研笔记（含外部实现核对与链接）按 §0 红线保存在仓库外本地工作目录（不进入 git）。
+- **实施状态（2026-12-30）**：Kotlin（`LanPipeNativePlugin.kt`/`MainActivity.kt`/`SafBridge.kt`）、Rust（`crates/lanpipe-net/src/transfer.rs` 的 `Source`/`SendItem`/`FdOpener`/`send_items_cancellable_named`、`apps/desktop/src-tauri/src/{staging.rs,android.rs,net.rs,lib.rs,mobile.rs}`）、前端（`src/api/tauri.ts`、`src/state/store.ts`、`src/actions.ts`、`src/main.ts`、`src/views/send-staged.ts`）全部改完；启动时 `cleanupStaleImportTemps` 删除遗留 `files/imports`、`cache/imports`。JNI 细节：附着的原生线程上 `FindClass` 走系统类加载器找不到应用类（实测报 `ClassNotFoundException: com.lanpipe.desktop.SafBridge`），`android.rs` 改为经 `Context.getClassLoader().loadClass("com.lanpipe.desktop.SafBridge")` 取得 `JClass` 后 `call_static_method("openFd", ...)`。
+- **验证（x86_64 模拟器，Android 15/API 35，debug APK）**：
+  - 直读零暂存（已授「所有文件访问」）：`Download/alt` → `pickFolder: direct path` + `import: done`，`run-as` 确认无 `files/imports`；发送到 PC `RECEIVED files=60 bytes=94339 elapsed_ms=2306`，接收目录 `alt/bigtree` 的 SHA-256 清单与设备原树一致（`75b6629e…`）。
+  - 直读多选：`alt`（60 文件）+ `bigtree`（2402 文件）= 2462 文件 3,674,994 B → `RECEIVED files=2462 bytes=3674994 elapsed_ms=86572`；两树清单 SHA-256 与设备原树一致（`fe84380b…`、`75b6629e…`）；`bigtree` 选择后暂存耗时数秒（只扫描元数据）。
+  - SAF 非直读（撤销 MANAGE）：`Download/alt/bigtree` → `scan done: 60 file(s), 0 dir(s), 94339 byte(s)` + `import: done (1 item(s))`（无复制）；首次发送因上述 JNI 问题报 `打开 bigtree/file 含空格 0.txt 失败: …ClassNotFoundException`（`android.rs` 已改为经 `Context` 类加载器加载 `SafBridge` 并重建 APK 复测）；复测 `RECEIVED files=60 bytes=94339 elapsed_ms=9862`，接收树 `recv-saf/bigtree` 清单 SHA-256 与设备原树一致（`75b6629e…`）。SAF 逐文件 `content://` 打开比直读慢（模拟器 60 文件约 10 s vs 直读 2.3 s），符合预期。
+  - 模拟器注意：低内存/软件渲染下 `WryActivity.getAppClass`（Tauri/Wry 生成代码在主线程 `Class.forName`）启动类加载超过 5 s 会触发系统 ANR 弹窗，非本次改动逻辑；释放内存或重启应用后正常。更改 `MANAGE_EXTERNAL_STORAGE` 会被系统杀进程（Android 行为），需重启应用。
+- **构建产物（2026-12-30 重编，均含上述 JNI 修复）**：`artifacts\LanPipe_0.1.3_arm64-android.apk`（8,596,713 B，SHA256 `1a9687d90adbf3d2973be5f93875cfea2bb48ec00345cf072eb99ba8cf91f31e`，仅 `lib/arm64-v8a`）、`artifacts\LanPipe_0.1.3_arm64-android-debug.apk`（182,129,137 B，SHA256 `646b8b0c4cf7a1c7b2736a32641e68cb77491d4e60464752782fdae18ddfe40c`）、`artifacts\LanPipe_0.1.3_x86_64-android-debug.apk`（185,729,518 B，SHA256 `906d894660d7cfbc03bd749984a296c218747360fee7ad49d234b205cc3b6410`）；release APK 仍用 debug keystore 签名（仅供安装测试）。本轮改动仅 Android 目标与前端构建产物，Windows/Linux 二进制无需重编。

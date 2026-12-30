@@ -13,7 +13,7 @@ import { mountHistory } from "./views/history";
 import { mountSettings } from "./views/settings";
 import { mountDiagnostics } from "./views/diagnostics";
 import { applyTransferEvent, getState, setPeers, subscribe } from "./state/store";
-import { loadBootstrap, refreshPeers, setToastHandler, stagePaths } from "./actions";
+import { loadBootstrap, refreshPeers, setToastHandler, stagePaths, stageSelection } from "./actions";
 import { api, events } from "./api/tauri";
 import { syncMaterialBackdrop, watchTheme } from "./ui/theme";
 import { applyPlatform, isAndroid } from "./platform";
@@ -98,7 +98,7 @@ async function main(): Promise<void> {
 /**
  * Android：接系统分享。
  *
- * 原生侧收到 ACTION_SEND/SEND_MULTIPLE 后会把文件拷进缓存并暂存路径，
+ * 原生侧收到 ACTION_SEND/SEND_MULTIPLE 后只记录 content:// URI（零暂存，不复制文件），
  * 冷启动（前端还没起来）也能先攒着。这里在首屏、回到前台、窗口聚焦时取一次，
  * 取到就放进待发送区并切到发送页。
  */
@@ -108,11 +108,11 @@ function setupShareIntake(): void {
     if (busy) return;
     busy = true;
     try {
-      const paths = await api.androidTakeSharedPaths();
-      if (paths.length > 0) {
-        await stagePaths(paths);
+      const items = await api.androidTakeSharedPaths();
+      if (items.length > 0) {
+        await stageSelection(items);
         navigateTab("send");
-        shell?.showToast(t("toast.shareStaged", { count: String(paths.length) }));
+        shell?.showToast(t("toast.shareStaged", { count: String(items.length) }));
       }
     } catch {
       /* 原生命令不可用时忽略 */

@@ -1,11 +1,11 @@
 import { api } from "../api/tauri";
-import { getState, type FileProgress, type StagedEntrySize, type StagedSummary } from "../state/store";
+import { getState, type FileProgress, type StagedItemView } from "../state/store";
 import { el, icons, svgIcon } from "../ui/dom";
 import { t } from "../i18n";
 import { isAndroid } from "../platform";
 import { actionSheet } from "../ui/sheet";
 import { longPress } from "../ui/touch";
-import { baseName, fmtBytes, fmtCount, percentOf } from "../ui/format";
+import { fmtBytes, fmtCount, percentOf } from "../ui/format";
 import { clearStaged, removeStaged, sendTo, toast } from "../actions";
 
 /** 已发出停止指令的会话，避免连点重复调用后端命令。 */
@@ -52,52 +52,39 @@ export interface StagedCardView {
  * 文件名对应；同名条目会被后端加 `(2)` 去重后缀，这里一并折算。
  */
 function aggregateProgress(
-  staged: string[],
+  staged: StagedItemView[],
   files: Record<string, FileProgress>,
-  detail: Record<string, StagedEntrySize>,
 ): RowProgress[] {
-  const rows: RowProgress[] = staged.map((path) => ({
+  const rows: RowProgress[] = staged.map((item) => ({
     done: 0,
-    size: detail[path]?.bytes ?? 0,
+    size: item.bytes,
     matched: false,
   }));
-  // 后端 `collect_entries` 对同名顶层条目按顺序命名为 `name`、`name(2)`、`name(3)`…
-  // 这里按同样的规则建立「进度路径首段 → 暂存下标」映射，避免同名条目互相串行累计
-  // （否则第一条的 done 会超过自身总字节数、第二条永远为 0）。
+  // `head` 是发送清单里的顶层名（同名条目已由后端去重为 `name`、`name(2)`…），
+  // 直接按「进度路径首段 → 暂存下标」归集，避免同名条目互相串行累计。
   const indexByHead = new Map<string, number>();
-  const usedNames = new Map<string, number>();
-  const indexByPath = new Map<string, number>();
-  staged.forEach((path, index) => {
-    const base = baseName(path).replace(/\\/g, "/");
-    const count = (usedNames.get(base) ?? 0) + 1;
-    usedNames.set(base, count);
-    const head = count === 1 ? base : `${base}(${count})`;
-    indexByHead.set(head.toLowerCase(), index);
-    indexByPath.set(path.replace(/\\/g, "/").toLowerCase(), index);
+  staged.forEach((item, index) => {
+    indexByHead.set(item.head.toLowerCase(), index);
   });
   for (const item of Object.values(files)) {
     const normalized = item.path.replace(/\\/g, "/");
-    const absolute = indexByPath.get(normalized.toLowerCase());
     const slash = normalized.indexOf("/");
     const head = slash === -1 ? normalized : normalized.slice(0, slash);
-    const index = absolute ?? indexByHead.get(head.toLowerCase());
+    const index = indexByHead.get(head.toLowerCase());
     if (index === undefined) continue;
     const row = rows[index];
     row.done += item.done;
-    if (row.size === 0) row.size += item.size;
     row.matched = true;
   }
   return rows;
 }
 
 function rowText(
-  path: string,
+  item: StagedItemView,
   progress: RowProgress | null,
-  detail: StagedEntrySize | null,
-  summary: StagedSummary | null,
   sending: boolean,
 ): { meta: string; percent: number; progress: boolean } {
-  const total = detail?.bytes ?? progress?.size ?? 0;
+  const total = item.bytes || progress?.size || 0;
   if (sending && total > 0) {
     const done = progress?.done ?? 0;
     return {
@@ -106,26 +93,25 @@ function rowText(
       progress: true,
     };
   }
-  const meta = detail
-    ? `${fmtCount(detail.files, "文件")} · ${fmtBytes(detail.bytes)}`
-    : summary
-      ? `${fmtCount(summary.files, "文件")} · ${fmtBytes(summary.bytes)}`
-      : path;
-  return { meta, percent: 0, progress: false };
+  return {
+    meta: `${fmtCount(item.files, "文件")} · ${fmtBytes(item.bytes)}`,
+    percent: 0,
+    progress: false,
+  };
 }
 
-function createRow(path: string, tag: (key: string) => string): RowRefs {
-  const meta = el("div", { class: "meta", title: path });
+function createRow(item: StagedItemView, index: number, tag: (key: string) => string): RowRefs {
+  const meta = el("div", { class: "meta", title: item.name });
   const remove = el(
     "button",
-    { class: "btn ghost small", type: "button", onclick: () => removeStaged(path) },
+    { class: "btn ghost small", type: "button", onclick: () => void removeStaged(index) },
     tag("send.remove"),
   ) as HTMLButtonElement;
   const main = el(
     "div",
     { class: "row-main" },
     svgIcon(icons.folder, 18),
-    el("div", { class: "grow" }, el("div", { class: "name", text: baseName(path) }), meta),
+    el("div", { class: "grow" }, el("div", { class: "name", text: item.name }), meta),
     remove,
   );
   const bar = el("div", { class: "bar" });
@@ -136,8 +122,8 @@ function createRow(path: string, tag: (key: string) => string): RowRefs {
       const transfer = getState().transfer;
       if (transfer?.direction === "send" && transfer.state === "active") return;
       actionSheet(null, [
-        { label: t("sheet.remove"), danger: true, onSelect: () => removeStaged(path) },
-        { label: t("sheet.clearAll"), onSelect: () => clearStaged() },
+        { label: t("sheet.remove"), danger: true, onSelect: () => void removeStaged(index) },
+        { label: t("sheet.clearAll"), onSelect: () => void clearStaged() },
       ]);
     });
   }
@@ -164,7 +150,7 @@ export function createStagedCard(): StagedCardView {
   ) as HTMLButtonElement;
   const clearButton = el(
     "button",
-    { class: "btn ghost small", type: "button", onclick: () => clearStaged() },
+    { class: "btn ghost small", type: "button", onclick: () => void clearStaged() },
     t("send.clear"),
   ) as HTMLButtonElement;
   const head = el(
@@ -208,7 +194,7 @@ export function createStagedCard(): StagedCardView {
   );
 
   const root = el("section", { class: "card staged-card" }, head, body, primaryRow);
-  const rows = new Map<string, RowRefs>();
+  const rows = new Map<number, RowRefs>();
   let signature = "";
 
   const update = (): void => {
@@ -252,27 +238,27 @@ export function createStagedCard(): StagedCardView {
     primaryButton.disabled = staged.length === 0 || sending;
 
     // 列表只在暂存集合变化时重建；进度更新仅改文本与条宽。
-    const next = staged.join("\u0000");
+    const next = staged.map((it) => `${it.head}\u0000${it.files}\u0000${it.bytes}`).join("\u0001");
     if (next !== signature) {
       signature = next;
       list.replaceChildren();
       rows.clear();
-      for (const path of staged) {
-        const refs = createRow(path, t);
-        rows.set(path, refs);
+      staged.forEach((item, index) => {
+        const refs = createRow(item, index, t);
+        rows.set(index, refs);
         list.append(refs.row);
-      }
+      });
     }
     list.hidden = staged.length === 0;
     empty.hidden = staged.length > 0;
 
     const progress = sending && transfer
-      ? aggregateProgress(staged, transfer.files ?? {}, state.stagedDetail)
+      ? aggregateProgress(staged, transfer.files ?? {})
       : null;
-    staged.forEach((path, index) => {
-      const refs = rows.get(path);
+    staged.forEach((item, index) => {
+      const refs = rows.get(index);
       if (!refs) return;
-      const text = rowText(path, progress?.[index] ?? null, state.stagedDetail[path] ?? null, summary, sending);
+      const text = rowText(item, progress?.[index] ?? null, sending);
       refs.meta.textContent = text.meta;
       refs.remove.hidden = sending;
       refs.progress.hidden = !text.progress;

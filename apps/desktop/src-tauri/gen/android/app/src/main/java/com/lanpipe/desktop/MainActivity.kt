@@ -54,15 +54,15 @@ class MainActivity : TauriActivity() {
             private set
 
         /**
-         * 系统分享进来的文件已拷到缓存后的本地绝对路径，等前端取走（取走后清空）。
+         * 系统分享进来的 content:// URI，等前端取走（取走后清空）；零暂存，不再复制到缓存。
          */
-        private val pendingShared = ArrayList<String>()
+        private val pendingSharedUris = ArrayList<String>()
 
-        fun takeSharedPaths(): List<String> {
-            synchronized(pendingShared) {
-                if (pendingShared.isEmpty()) return emptyList()
-                val copy = ArrayList(pendingShared)
-                pendingShared.clear()
+        fun takeSharedUris(): List<String> {
+            synchronized(pendingSharedUris) {
+                if (pendingSharedUris.isEmpty()) return emptyList()
+                val copy = ArrayList(pendingSharedUris)
+                pendingSharedUris.clear()
                 return copy
             }
         }
@@ -175,8 +175,7 @@ class MainActivity : TauriActivity() {
     /**
      * 处理系统分享：ACTION_SEND（单文件）/ ACTION_SEND_MULTIPLE（多文件）。
      *
-     * 分享 URI 是 content://，Rust/前端的 std::fs 读不了；先拷到
-     * cacheDir/imports/shared-<ts>/，把绝对路径塞进待发送队列。
+     * 分享 URI 是 content://；零暂存：只把 URI 记入待发送队列，由 Rust 在发送时按需取 FD 读取。
      */
     private fun handleShareIntent(intent: Intent?) {
         if (intent == null) return
@@ -194,48 +193,9 @@ class MainActivity : TauriActivity() {
             Log.w(TAG, "share intent without EXTRA_STREAM, action=$action")
             return
         }
-        val destDir = java.io.File(java.io.File(cacheDir, "imports"), "shared-${System.currentTimeMillis()}")
-        if (!destDir.exists() && !destDir.mkdirs()) {
-            Log.w(TAG, "share intent: cannot create ${destDir.absolutePath}")
-            return
-        }
-        val copied = ArrayList<String>()
-        uris.forEachIndexed { index, uri ->
-            try {
-                val name = queryShareName(uri) ?: "shared-$index"
-                val safe = name.replace(Regex("[\\\\/:*?\"<>|]"), "_")
-                val target = java.io.File(destDir, safe)
-                contentResolver.openInputStream(uri)?.use { input ->
-                    target.outputStream().use { output -> input.copyTo(output) }
-                }
-                if (target.exists()) copied.add(target.absolutePath)
-            } catch (e: Exception) {
-                Log.w(TAG, "share intent: copy failed for $uri", e)
-            }
-        }
-        if (copied.isEmpty()) return
-        synchronized(pendingShared) { pendingShared.addAll(copied) }
-        Log.i(TAG, "share intent: staged ${copied.size}/${uris.size} file(s) in ${destDir.absolutePath}")
-    }
-
-    private fun queryShareName(uri: Uri): String? {
-        return try {
-            contentResolver.query(
-                uri,
-                arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
-                null,
-                null,
-                null
-            )?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val index = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                    if (index >= 0) cursor.getString(index) else null
-                } else null
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "share intent: query name failed", e)
-            null
-        }
+        val rawUris = uris.map { it.toString() }
+        synchronized(pendingSharedUris) { pendingSharedUris.addAll(rawUris) }
+        Log.i(TAG, "share intent: staged ${rawUris.size} uri(s)")
     }
     override fun onResume() {
         super.onResume()

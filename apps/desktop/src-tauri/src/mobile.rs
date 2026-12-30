@@ -43,12 +43,12 @@ impl AndroidInsets {
     }
 }
 
-/// Kotlin 侧 SAF 命令的返回体：拷贝到 `cacheDir/imports/<ts>/` 后的绝对路径列表。
+/// Kotlin 侧选择命令的返回体：零拷贝选择结果（直读路径或 `content://` URI + 元数据）。
 #[cfg_attr(desktop, allow(dead_code))]
 #[derive(Debug, Default, Deserialize)]
-struct PathsResponse {
+struct SelectionResponse {
     #[serde(default)]
-    paths: Vec<String>,
+    items: Vec<crate::staging::SelectionItem>,
 }
 
 /// Android 侧目录/文件导入进度（扫描 / 拷贝 / 校验）。桌面端返回 `active=false`。
@@ -497,41 +497,49 @@ pub async fn android_set_hardware_acceleration(
     Ok(())
 }
 
-/// SAF 多选文件：可直读共享存储时零拷贝返回原始路径，否则后台流式拷入缓存后返回绝对路径。
+/// SAF 多选文件：可直读共享存储时返回原始路径，否则返回 `content://` URI + 元数据（零暂存）。
 #[cfg(target_os = "android")]
 #[tauri::command]
-pub async fn android_pick_files(app: tauri::AppHandle) -> Result<Vec<String>, String> {
+pub async fn android_pick_files(
+    app: tauri::AppHandle,
+) -> Result<Vec<crate::staging::SelectionItem>, String> {
     use tauri::Manager as _;
     let handle = app.state::<NativeBridge>().inner().handle.clone();
     let resp = handle
-        .run_mobile_plugin_async::<PathsResponse>("pickFiles", serde_json::json!({}))
+        .run_mobile_plugin_async::<SelectionResponse>("pickFiles", serde_json::json!({}))
         .await
         .map_err(|e| e.to_string())?;
-    Ok(resp.paths)
+    Ok(resp.items)
 }
 
 #[cfg(not(target_os = "android"))]
 #[tauri::command]
-pub async fn android_pick_files(_app: tauri::AppHandle) -> Result<Vec<String>, String> {
+pub async fn android_pick_files(
+    _app: tauri::AppHandle,
+) -> Result<Vec<crate::staging::SelectionItem>, String> {
     Err("android_pick_files: 仅在 Android 可用".into())
 }
 
-/// SAF 选择目录：可直读共享存储时零拷贝返回原始目录；否则后台拷贝/校验到应用私有目录后返回绝对路径。
+/// SAF 选择目录：可直读共享存储时返回原始目录，否则返回 `content://` 条目清单（零暂存）。
 #[cfg(target_os = "android")]
 #[tauri::command]
-pub async fn android_pick_folder(app: tauri::AppHandle) -> Result<Vec<String>, String> {
+pub async fn android_pick_folder(
+    app: tauri::AppHandle,
+) -> Result<Vec<crate::staging::SelectionItem>, String> {
     use tauri::Manager as _;
     let handle = app.state::<NativeBridge>().inner().handle.clone();
     let resp = handle
-        .run_mobile_plugin_async::<PathsResponse>("pickFolder", serde_json::json!({}))
+        .run_mobile_plugin_async::<SelectionResponse>("pickFolder", serde_json::json!({}))
         .await
         .map_err(|e| e.to_string())?;
-    Ok(resp.paths)
+    Ok(resp.items)
 }
 
 #[cfg(not(target_os = "android"))]
 #[tauri::command]
-pub async fn android_pick_folder(_app: tauri::AppHandle) -> Result<Vec<String>, String> {
+pub async fn android_pick_folder(
+    _app: tauri::AppHandle,
+) -> Result<Vec<crate::staging::SelectionItem>, String> {
     Err("android_pick_folder: 仅在 Android 可用".into())
 }
 
@@ -554,25 +562,29 @@ pub async fn android_pick_progress(_app: tauri::AppHandle) -> Result<PickProgres
     Ok(PickProgress::default())
 }
 
-/// 取走系统分享进来的文件（已由 Kotlin 拷到 `cacheDir/imports/shared-<ts>/`）。
+/// 取走系统分享进来的文件（`content://` URI + 元数据或直读路径，零暂存）。
 ///
-/// 冷启动分享时前端还没起来，Kotlin 先把路径攒着；前端首屏加载后调用本命令
+/// 冷启动分享时前端还没起来，Kotlin 先把选择结果攒着；前端首屏加载后调用本命令
 /// 一次性取走，取走即清空，避免重复加入待发送区。
 #[cfg(target_os = "android")]
 #[tauri::command]
-pub async fn android_take_shared_paths(app: tauri::AppHandle) -> Result<Vec<String>, String> {
+pub async fn android_take_shared_paths(
+    app: tauri::AppHandle,
+) -> Result<Vec<crate::staging::SelectionItem>, String> {
     use tauri::Manager as _;
     let handle = app.state::<NativeBridge>().inner().handle.clone();
     let resp = handle
-        .run_mobile_plugin_async::<PathsResponse>("takeSharedPaths", serde_json::json!({}))
+        .run_mobile_plugin_async::<SelectionResponse>("takeSharedPaths", serde_json::json!({}))
         .await
         .map_err(|e| e.to_string())?;
-    Ok(resp.paths)
+    Ok(resp.items)
 }
 
 #[cfg(not(target_os = "android"))]
 #[tauri::command]
-pub async fn android_take_shared_paths(_app: tauri::AppHandle) -> Result<Vec<String>, String> {
+pub async fn android_take_shared_paths(
+    _app: tauri::AppHandle,
+) -> Result<Vec<crate::staging::SelectionItem>, String> {
     Ok(Vec::new())
 }
 

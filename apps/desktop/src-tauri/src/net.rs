@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use lanpipe_net::{
-    send_paths_cancellable_named, start_discovery, start_receiver, CancelHandle, DiscoveryEvent,
+    send_items_cancellable_named, start_discovery, start_receiver, CancelHandle, DiscoveryEvent,
     DiscoveryHandle, PeerInfo, ReceiverHandle, TransferEvent, TRANSFER_CANCELLED,
 };
 use serde::Serialize;
@@ -475,12 +475,11 @@ pub async fn restart_net(app: AppHandle) -> Result<(), String> {
 pub async fn start_send(
     app: AppHandle,
     target: String,
-    paths: Vec<String>,
     streams: Option<u8>,
 ) -> Result<String, String> {
-    if paths.is_empty() {
-        return Err("没有待发送的文件".into());
-    }
+    // 待发送内容以 Rust 侧暂存为准：桌面传路径 / Android 传 `content://` URI 元数据，前端只传目标。
+    let (root_name, items, total_bytes) = crate::staging::build_send_items(&app)?;
+    let _ = total_bytes;
     let cfg = crate::settings::snapshot(&app)?;
     let addr_text = if target.contains(':') {
         target.clone()
@@ -518,24 +517,25 @@ pub async fn start_send(
 
     let app_task = app.clone();
     tauri::async_runtime::spawn(async move {
-        let files: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
-        match send_paths_cancellable_named(
+        match send_items_cancellable_named(
             addr,
-            files,
+            root_name,
+            items,
             stream_count,
             tx,
             cancel.clone(),
             sender_name,
+            crate::android::opener(),
         )
         .await
         {
             Ok(()) => {}
             // 取消已经由引擎上报 Cancelled 事件，这里不再补发 Failed。
             Err(err) if err == TRANSFER_CANCELLED => {
-                crate::log("send_paths cancelled by user");
+                crate::log("send cancelled by user");
             }
             Err(err) => {
-                crate::log(&format!("send_paths failed: {err}"));
+                crate::log(&format!("send failed: {err}"));
                 let _ = app_task.emit(
                     "transfer:event",
                     transfer_json(&TransferEvent::Failed {

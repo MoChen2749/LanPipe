@@ -2075,8 +2075,10 @@ name = "lanpipe"
 version = "0.1.3"
 dependencies = [
  "if-addrs",
+ "jni 0.21.1",
  "lanpipe-net",
  "lanpipe-proto",
+ "ndk-context",
  "serde",
  "serde_json",
  "tauri",

@@ -39,3 +39,8 @@ tauri-plugin-updater = "2"
 
 [target.'cfg(windows)'.dependencies]
 windows-version = "0.1"
+
+# 仅 Android：发送零暂存时按需把 content:// 打开成只读 FD（见 `src/android.rs`）。
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+ndk-context = "0.1"

@@ -8,7 +8,6 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
-import android.os.StatFs
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.Settings
@@ -27,29 +26,26 @@ import app.tauri.plugin.Plugin
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
-import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicReference
+import org.json.JSONObject
 
 /**
  * LanPipe Android 原生桥接插件。
  *
  * 与 Rust 侧 `src/mobile.rs` 中的 `NativeBridge` 一一对应，命令名必须保持一致：
  * - `getInsets`      -> WindowInsets（dp），Rust 侧轮询后 emit `android:insets`
- * - `pickFiles`      -> SAF ACTION_OPEN_DOCUMENT 多选：可直读时零拷贝返回原始路径，否则后台流式拷入缓存
- * - `pickFolder`     -> SAF ACTION_OPEN_DOCUMENT_TREE：可直读时零拷贝返回原始目录；否则后台扫描 +
- *                       流式拷贝到 filesDir/imports/<清单哈希>/（失败/不完整则整体失败，不返回半成品）
- * - `pickProgress`   -> 导入进度（扫描/拷贝/校验），前端轮询显示，避免大目录拷贝时卡死主线程
+ * - `pickFiles`      -> SAF ACTION_OPEN_DOCUMENT 多选：零暂存，返回 `{items:[...]}`（直读路径或 content:// 条目）
+ * - `pickFolder`     -> SAF ACTION_OPEN_DOCUMENT_TREE：零暂存，后台扫描目录树生成条目清单（不复制文件）
+ * - `pickProgress`   -> 选择/扫描进度，前端轮询显示，避免大目录扫描时卡死主线程
  * - `openPath`       -> 用系统应用打开本地文件（FileProvider）
  * - `startForeground`/`stopForeground` -> dataSync 前台服务
  *
- * 说明：SAF 返回的是 `content://` URI，WebView/网络层读不了；但若已授予「所有文件访问」
- * （Android 11+）或旧版读权限，可把 `primary:`/`<卷ID>:` 文档映射为 /storage 真实路径直接交给
- * Rust（零拷贝，不占额外空间，也不会因拷贝不完整导致哈希不一致）。只有在无法直读（云盘、
- * 未授权、Android 10 等）时才走后台拷贝：拷贝与校验完全在单线程后台队列执行，结果按清单哈希
- * 复用，文件大小与清单不符会重试/失败并清理残留，保证交给发送端的目录是完整一致的。
+ * 说明：零暂存发送。若已授予「所有文件访问」（Android 11+）或旧版读权限，把 `primary:`/`<卷ID>:`
+ * 文档映射为 /storage 真实路径直接交给 Rust；否则只返回 `content://` 条目清单（不复制、不落盘），
+ * 发送时由 Rust 经 [SafBridge.openFd] 按需取只读 FD 流式读取。目录结构（含空目录）在扫描时确定。
  */
 @TauriPlugin
 class LanPipeNativePlugin(private val appActivity: Activity) : Plugin(appActivity) {
@@ -58,9 +54,6 @@ class LanPipeNativePlugin(private val appActivity: Activity) : Plugin(appActivit
         private const val TAG = "lanpipe-native"
         private const val MAX_TREE_DEPTH = 24
         private val PROP_LINE = Regex("^\\[([^\\]]+)]:\\s*\\[(.*)]$")
-        private const val IMPORT_MANIFEST = ".lanpipe-import"
-        private const val IMPORT_KEEP = 8
-        private const val COPY_BUFFER_BYTES = 256 * 1024
     }
 
     /** 导入进度快照；前端每 ~250ms 轮询一次（只在后台导入期间显示）。 */
@@ -74,7 +67,13 @@ class LanPipeNativePlugin(private val appActivity: Activity) : Plugin(appActivit
         val message: String,
     )
 
-    private data class TreeFile(val docId: String, val rel: String, val size: Long, val mtime: Long)
+    private data class TreeFile(
+        val docId: String,
+        val rel: String,
+        val size: Long,
+        val mtime: Long,
+        val dir: Boolean = false,
+    )
 
     private data class ChildRow(val docId: String, val name: String, val mime: String?, val size: Long, val mtime: Long)
 
@@ -326,61 +325,44 @@ class LanPipeNativePlugin(private val appActivity: Activity) : Plugin(appActivit
         }
         if (uris.isEmpty()) {
             Log.i(TAG, "pickFiles: cancelled")
-            invoke.resolve(pathsPayload(emptyList()))
+            invoke.resolve(selectionPayload(emptyList()))
             return
         }
         runImport(invoke) { pickFilesBlocking(uris) }
     }
 
-    private fun pickFilesBlocking(uris: List<Uri>): List<String> {
-        val out = ArrayList<String>()
-        val needCopy = ArrayList<Uri>()
+    /** 零暂存：直读路径直接返回；其余只返回 content:// 元数据条目（不复制文件）。 */
+    private fun pickFilesBlocking(uris: List<Uri>): List<JSObject> {
+        val out = ArrayList<JSObject>()
         for (uri in uris) {
             val direct = if (hasDirectStorageAccess()) directFileForUri(uri) else null
             if (direct != null && direct.isFile && direct.canRead()) {
-                out.add(direct.absolutePath)
-            } else {
-                needCopy.add(uri)
+                out.add(directSelectionItem(direct, "file"))
+                continue
             }
-        }
-        if (needCopy.isEmpty()) {
-            setProgress(PickProgress(false, "done", out.size, out.size, 0L, 0L, "direct"))
-            return out
-        }
-        var totalBytes = 0L
-        for (uri in needCopy) totalBytes += querySize(uri).coerceAtLeast(0L)
-        val destDir = newCacheImportDir()
-        val baseDone = out.size
-        val total = baseDone + needCopy.size
-        var doneBytes = 0L
-        setProgress(PickProgress(true, "copy", baseDone, total, 0L, totalBytes, ""))
-        for ((idx, uri) in needCopy.withIndex()) {
             val rawName = queryDisplayName(uri) ?: "imported_${System.currentTimeMillis()}"
-            val target = uniqueTarget(destDir, sanitizeName(rawName))
-            var fileBytes = 0L
-            try {
-                copyUriToFile(uri, target) { chunk ->
-                    fileBytes += chunk
-                    setProgress(PickProgress(true, "copy", baseDone + idx, total, doneBytes + fileBytes, totalBytes, ""))
-                }
-            } catch (e: Exception) {
-                runCatching { target.delete() }
-                throw IOException("无法读取所选文件：${rawName}（${e.message ?: e.javaClass.simpleName}）", e)
-            }
-            doneBytes += target.length()
-            out.add(target.absolutePath)
-            setProgress(PickProgress(true, "copy", baseDone + idx + 1, total, doneBytes, totalBytes, ""))
+            val name = sanitizeName(rawName)
+            val size = querySize(uri).coerceAtLeast(0L)
+            out.add(
+                selectionItem(
+                    name = name,
+                    kind = "file",
+                    direct = false,
+                    path = null,
+                    entries = listOf(selectionEntry("", false, size, 0L, uri.toString())),
+                )
+            )
         }
-        setProgress(PickProgress(false, "done", total, total, doneBytes, totalBytes, ""))
+        setProgress(PickProgress(false, "done", out.size, out.size, 0L, 0L, "direct"))
         return out
     }
 
     // ------------------------------------------------------------------
     // SAF：选择目录
     //
-    // 1) 具备共享存储直读权限时，直接返回真实目录（零拷贝、不占额外空间、不产生副本）；
-    // 2) 否则在后台线程扫描目录树并流式拷贝到 filesDir/imports/<清单哈希>/<目录名>/，
-    //    校验文件数与大小后原子改名；任何文件失败都整体失败并清理临时目录，绝不返回半成品。
+    // 零暂存：
+    // 1) 具备共享存储直读权限时，直接返回真实目录；
+    // 2) 否则在后台线程扫描目录树，返回 content:// 条目清单（文件 + 空目录），不复制文件。
     // ------------------------------------------------------------------
 
     @Command
@@ -401,7 +383,7 @@ class LanPipeNativePlugin(private val appActivity: Activity) : Plugin(appActivit
         val treeUri = result.data?.data
         if (result.resultCode != Activity.RESULT_OK || treeUri == null) {
             Log.i(TAG, "pickFolder: cancelled")
-            invoke.resolve(pathsPayload(emptyList()))
+            invoke.resolve(selectionPayload(emptyList()))
             return
         }
         runImport(invoke) { pickFolderBlocking(treeUri) }
@@ -424,7 +406,7 @@ class LanPipeNativePlugin(private val appActivity: Activity) : Plugin(appActivit
         )
     }
 
-    private fun pickFolderBlocking(treeUri: Uri): List<String> {
+    private fun pickFolderBlocking(treeUri: Uri): List<JSObject> {
         with(appActivity.contentResolver) {
             try {
                 takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -439,9 +421,9 @@ class LanPipeNativePlugin(private val appActivity: Activity) : Plugin(appActivit
             if (direct != null && direct.isDirectory && direct.canRead() && direct.listFiles() != null) {
                 Log.i(TAG, "pickFolder: direct path ${direct.absolutePath}")
                 setProgress(PickProgress(false, "done", 0, 0, 0L, 0L, "direct"))
-                return listOf(direct.absolutePath)
+                return listOf(directSelectionItem(direct, "dir"))
             }
-            Log.i(TAG, "pickFolder: direct path unavailable, falling back to import copy")
+            Log.i(TAG, "pickFolder: direct path unavailable, scanning content tree")
         }
         val rootDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootDocId)
         val rootName = sanitizeName(queryDisplayName(rootDocUri) ?: "folder_${System.currentTimeMillis()}")
@@ -453,50 +435,18 @@ class LanPipeNativePlugin(private val appActivity: Activity) : Plugin(appActivit
         if (stats.totalBytes <= 0) {
             stats.totalBytes = entries.sumOf { it.size.coerceAtLeast(0L) }
         }
+        val outEntries = ArrayList<JSObject>()
+        for (e in entries) {
+            if (e.dir) {
+                outEntries.add(selectionEntry(e.rel, true, 0L, e.mtime, ""))
+            } else {
+                val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, e.docId).toString()
+                outEntries.add(selectionEntry(e.rel, false, e.size.coerceAtLeast(0L), e.mtime, uri))
+            }
+        }
         Log.i(TAG, "pickFolder: scan done: ${stats.files} file(s), ${stats.dirs} dir(s), ${stats.totalBytes} byte(s)")
-        val manifestText = buildManifest(entries)
-        val key = sha256Hex(manifestText).take(16)
-        val importsDir = File(appActivity.filesDir, "imports")
-        if (!importsDir.exists() && !importsDir.mkdirs()) {
-            throw IOException("无法创建导入目录 ${importsDir.absolutePath}")
-        }
-        val importDir = File(importsDir, key)
-        val finalRoot = File(importDir, rootName)
-        val manifestFile = File(importDir, IMPORT_MANIFEST)
-        if (verifyExisting(finalRoot, entries) && readTextOrNull(manifestFile) == manifestText) {
-            Log.i(TAG, "pickFolder: reuse ${finalRoot.absolutePath} (${entries.size} file(s))")
-            setProgress(PickProgress(false, "done", entries.size, entries.size, stats.totalBytes, stats.totalBytes, "reuse"))
-            pruneImports(importsDir, key)
-            return listOf(finalRoot.absolutePath)
-        }
-        // 3) 后台流式拷贝到临时目录 → 校验 → 原子改名
-        val need = stats.totalBytes
-        val free = runCatching { StatFs(importsDir.absolutePath).availableBytes }.getOrDefault(Long.MAX_VALUE)
-        if (need > 0 && free < need + need / 20) {
-            throw IOException("存储空间不足：导入需要约 ${need / (1024 * 1024)} MB，可用约 ${free / (1024 * 1024)} MB")
-        }
-        val tempDir = File(importsDir, "$key.tmp")
-        deleteRecursively(tempDir)
-        if (!tempDir.mkdirs()) throw IOException("无法创建导入目录 ${tempDir.absolutePath}")
-        val tempRoot = File(tempDir, rootName)
-        if (!tempRoot.mkdirs()) throw IOException("无法创建导入目录 ${tempRoot.absolutePath}")
-        try {
-            copyTreeEntries(treeUri, tempRoot, entries, stats.totalBytes)
-            verifyTree(tempRoot, entries)
-            File(tempDir, IMPORT_MANIFEST).writeText(manifestText, Charsets.UTF_8)
-        } catch (e: Exception) {
-            runCatching { deleteRecursively(tempDir) }
-            throw e
-        }
-        deleteRecursively(importDir)
-        if (!tempDir.renameTo(importDir)) {
-            runCatching { deleteRecursively(tempDir) }
-            throw IOException("无法完成导入（目录重命名失败）")
-        }
-        pruneImports(importsDir, key)
-        setProgress(PickProgress(false, "done", entries.size, entries.size, stats.totalBytes, stats.totalBytes, ""))
-        Log.i(TAG, "pickFolder: imported ${entries.size} file(s), ${stats.totalBytes} byte(s) -> ${finalRoot.absolutePath}")
-        return listOf(finalRoot.absolutePath)
+        setProgress(PickProgress(false, "done", stats.files, stats.files, stats.totalBytes, stats.totalBytes, ""))
+        return listOf(selectionItem(rootName, "dir", false, null, outEntries))
     }
 
     private fun collectTree(
@@ -538,6 +488,7 @@ class LanPipeNativePlugin(private val appActivity: Activity) : Plugin(appActivit
             val rel = if (relDir.isEmpty()) safeName else "$relDir/$safeName"
             if (row.mime == DocumentsContract.Document.MIME_TYPE_DIR) {
                 stats.dirs++
+                out.add(TreeFile(row.docId, rel, -1L, row.mtime, dir = true))
                 collectTree(treeUri, row.docId, rel, out, stats, depth + 1)
             } else {
                 stats.files++
@@ -547,120 +498,6 @@ class LanPipeNativePlugin(private val appActivity: Activity) : Plugin(appActivit
                     setProgress(PickProgress(true, "scan", out.size, 0, 0L, stats.totalBytes, ""))
                 }
             }
-        }
-    }
-
-    private fun buildManifest(entries: List<TreeFile>): String = buildString {
-        append("# lanpipe-import v1\n")
-        for (e in entries) {
-            append(e.rel).append('\t').append(e.docId).append('\t').append(e.size).append('\t').append(e.mtime).append('\n')
-        }
-    }
-
-    private fun copyTreeEntries(treeUri: Uri, destRoot: File, entries: List<TreeFile>, totalBytes: Long) {
-        val total = entries.size
-        var done = 0
-        var doneBytes = 0L
-        setProgress(PickProgress(true, "copy", 0, total, 0L, totalBytes, ""))
-        for (e in entries) {
-            val target = File(destRoot, e.rel)
-            val parent = target.parentFile
-            if (parent != null && !parent.exists() && !parent.mkdirs()) {
-                throw IOException("无法创建目录：${parent.absolutePath}")
-            }
-            val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, e.docId)
-            var lastError: Exception? = null
-            for (attempt in 1..2) {
-                var fileBytes = 0L
-                try {
-                    runCatching { target.delete() }
-                    copyDocToFile(docUri, target) { chunk ->
-                        fileBytes += chunk
-                        setProgress(PickProgress(true, "copy", done, total, doneBytes + fileBytes, totalBytes, ""))
-                    }
-                    val got = target.length()
-                    if (e.size >= 0 && got != e.size) {
-                        throw IOException("文件大小不一致（期望 ${e.size} 字节，实际 $got 字节）")
-                    }
-                    lastError = null
-                    break
-                } catch (ex: Exception) {
-                    lastError = ex
-                    runCatching { target.delete() }
-                    if (attempt == 1) Log.w(TAG, "copyTreeEntries: retry ${e.rel}: ${ex.message}")
-                }
-            }
-            if (lastError != null) {
-                throw IOException("复制失败：${e.rel}（${lastError.message ?: lastError.javaClass.simpleName}）", lastError)
-            }
-            doneBytes += target.length()
-            done++
-            setProgress(PickProgress(true, "copy", done, total, doneBytes, totalBytes, ""))
-        }
-    }
-
-    private fun copyDocToFile(uri: Uri, target: File, onChunk: (Int) -> Unit) {
-        val input = appActivity.contentResolver.openInputStream(uri)
-            ?: throw IOException("无法打开输入流")
-        input.use { src ->
-            FileOutputStream(target).buffered(COPY_BUFFER_BYTES).use { dst ->
-                val buf = ByteArray(COPY_BUFFER_BYTES)
-                while (true) {
-                    val n = src.read(buf)
-                    if (n < 0) break
-                    if (n > 0) {
-                        dst.write(buf, 0, n)
-                        onChunk(n)
-                    }
-                }
-                dst.flush()
-            }
-        }
-    }
-
-    /** 拷贝完成后按清单逐项核对（存在 + 大小一致），不一致直接判定失败。 */
-    private fun verifyTree(destRoot: File, entries: List<TreeFile>) {
-        val total = entries.size
-        var files = 0
-        var bytes = 0L
-        setProgress(PickProgress(true, "verify", 0, total, 0L, 0L, ""))
-        for (e in entries) {
-            val f = File(destRoot, e.rel)
-            if (!f.isFile) throw IOException("导入校验失败：缺少 ${e.rel}")
-            if (e.size >= 0 && f.length() != e.size) {
-                throw IOException("导入校验失败：${e.rel} 大小不一致（期望 ${e.size}，实际 ${f.length()}）")
-            }
-            files++
-            bytes += f.length()
-            if (files % 128 == 0) setProgress(PickProgress(true, "verify", files, total, bytes, bytes, ""))
-        }
-        Log.i(TAG, "verifyTree: $files file(s), $bytes byte(s) ok")
-    }
-
-    private fun verifyExisting(root: File, entries: List<TreeFile>): Boolean {
-        if (!root.isDirectory) return false
-        for (e in entries) {
-            val f = File(root, e.rel)
-            if (!f.isFile) return false
-            if (e.size >= 0 && f.length() != e.size) return false
-        }
-        return true
-    }
-
-    /** 清理导入目录中的历史残留：删除旧临时目录，只保留最近 IMPORT_KEEP 个已完成导入。 */
-    private fun pruneImports(importsDir: File, keepKey: String) {
-        try {
-            val all = importsDir.listFiles()?.filter { it.isDirectory } ?: return
-            all.filter { it.name.endsWith(".tmp") }.forEach { deleteRecursively(it) }
-            val old = all.filter { !it.name.endsWith(".tmp") && it.name != keepKey }
-                .sortedByDescending { it.lastModified() }
-                .drop(IMPORT_KEEP)
-            old.forEach {
-                Log.i(TAG, "pruneImports: remove ${it.name}")
-                deleteRecursively(it)
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "pruneImports failed", e)
         }
     }
 
@@ -752,14 +589,34 @@ class LanPipeNativePlugin(private val appActivity: Activity) : Plugin(appActivit
     }
 
     // ------------------------------------------------------------------
-    // 系统分享：前端取走已暂存的文件路径
+    // 系统分享：前端取走分享进来的 content:// URI（零暂存）
     // ------------------------------------------------------------------
 
     @Command
     fun takeSharedPaths(invoke: Invoke) {
-        val paths = MainActivity.takeSharedPaths()
-        Log.i(TAG, "takeSharedPaths: ${paths.size} file(s)")
-        invoke.resolve(pathsPayload(paths))
+        val uris = MainActivity.takeSharedUris()
+        Log.i(TAG, "takeSharedPaths: ${uris.size} uri(s)")
+        val items = ArrayList<JSObject>()
+        for (raw in uris) {
+            val uri = Uri.parse(raw)
+            val direct = if (hasDirectStorageAccess()) directFileForUri(uri) else null
+            if (direct != null && direct.isFile && direct.canRead()) {
+                items.add(directSelectionItem(direct, "file"))
+                continue
+            }
+            val name = sanitizeName(queryDisplayName(uri) ?: "shared_${System.currentTimeMillis()}")
+            val size = querySize(uri).coerceAtLeast(0L)
+            items.add(
+                selectionItem(
+                    name = name,
+                    kind = "file",
+                    direct = false,
+                    path = null,
+                    entries = listOf(selectionEntry("", false, size, 0L, uri.toString())),
+                )
+            )
+        }
+        invoke.resolve(selectionPayload(items))
     }
 
     // ------------------------------------------------------------------
@@ -1105,20 +962,50 @@ class LanPipeNativePlugin(private val appActivity: Activity) : Plugin(appActivit
     // 工具方法
     // ------------------------------------------------------------------
 
-    private fun pathsPayload(paths: List<String>): JSObject {
+    private fun selectionPayload(items: List<JSObject>): JSObject {
         val array = JSArray()
-        for (path in paths) array.put(path)
-        return JSObject().put("paths", array)
+        for (item in items) array.put(item)
+        return JSObject().put("items", array)
     }
 
-    /** 在单线程后台队列执行导入：完成后回到主线程 resolve/reject，避免阻塞 Activity 回调线程。 */
-    private fun runImport(invoke: Invoke, work: () -> List<String>) {
+    private fun selectionItem(
+        name: String,
+        kind: String,
+        direct: Boolean,
+        path: String?,
+        entries: List<JSObject>,
+    ): JSObject {
+        val entryArray = JSArray()
+        for (entry in entries) entryArray.put(entry)
+        return JSObject().apply {
+            put("name", name)
+            put("kind", kind)
+            put("direct", direct)
+            put("path", path ?: JSONObject.NULL)
+            put("entries", entryArray)
+        }
+    }
+
+    private fun selectionEntry(rel: String, dir: Boolean, size: Long, mtime: Long, uri: String): JSObject =
+        JSObject().apply {
+            put("rel", rel)
+            put("dir", dir)
+            put("size", size)
+            put("mtime", mtime)
+            put("uri", uri)
+        }
+
+    private fun directSelectionItem(file: File, kind: String): JSObject =
+        selectionItem(name = file.name, kind = kind, direct = true, path = file.absolutePath, entries = emptyList())
+
+    /** 在单线程后台队列执行选择/扫描：完成后回到主线程 resolve/reject，避免阻塞 Activity 回调线程。 */
+    private fun runImport(invoke: Invoke, work: () -> List<JSObject>) {
         importWorker.execute {
             cleanupStaleImportTemps()
             try {
-                val paths = work()
-                Log.i(TAG, "import: done (${paths.size} path(s))")
-                appActivity.runOnUiThread { invoke.resolve(pathsPayload(paths)) }
+                val items = work()
+                Log.i(TAG, "import: done (${items.size} item(s))")
+                appActivity.runOnUiThread { invoke.resolve(selectionPayload(items)) }
             } catch (e: Exception) {
                 Log.w(TAG, "import: failed", e)
                 val msg = friendlyImportError(e)
@@ -1128,16 +1015,15 @@ class LanPipeNativePlugin(private val appActivity: Activity) : Plugin(appActivit
         }
     }
 
-    /** 清理上一次异常中断（进程被杀/导入失败）留下的 `.tmp` 导入临时目录。 */
+    /** 清理旧版本拷贝导入留下的目录（零暂存后不再生成，仅回收历史残留）。 */
     private fun cleanupStaleImportTemps() {
         try {
-            val importsDir = File(appActivity.filesDir, "imports")
-            importsDir.listFiles()
-                ?.filter { it.isDirectory && it.name.endsWith(".tmp") }
-                ?.forEach {
-                    Log.i(TAG, "cleanupStaleImportTemps: remove ${it.name}")
-                    deleteRecursively(it)
+            for (dir in listOf(File(appActivity.filesDir, "imports"), File(appActivity.cacheDir, "imports"))) {
+                if (dir.exists()) {
+                    Log.i(TAG, "cleanupStaleImportTemps: remove legacy ${dir.absolutePath}")
+                    deleteRecursively(dir)
                 }
+            }
         } catch (e: Exception) {
             Log.w(TAG, "cleanupStaleImportTemps failed", e)
         }
@@ -1149,42 +1035,6 @@ class LanPipeNativePlugin(private val appActivity: Activity) : Plugin(appActivit
             raw.contains("ENOSPC", ignoreCase = true) || raw.contains("No space left", ignoreCase = true) ->
                 "存储空间不足，无法完成导入：$raw"
             else -> raw
-        }
-    }
-
-    /** 单文件选择的临时缓存目录：cacheDir/imports/<时间戳>[-n]/（系统可回收；目录名避免同毫秒冲突）。 */
-    private fun newCacheImportDir(): File {
-        val base = File(appActivity.cacheDir, "imports")
-        if (!base.exists() && !base.mkdirs()) {
-            throw IOException("无法创建导入目录 ${base.absolutePath}")
-        }
-        val stamp = System.currentTimeMillis()
-        var dir = File(base, stamp.toString())
-        var n = 1
-        while (!dir.mkdirs()) {
-            dir = File(base, "$stamp-$n")
-            n++
-            if (n > 100) throw IOException("无法创建导入目录 ${dir.absolutePath}")
-        }
-        return dir
-    }
-
-    private fun copyUriToFile(uri: Uri, target: File, onChunk: (Int) -> Unit) {
-        val input = appActivity.contentResolver.openInputStream(uri)
-            ?: throw IOException("无法读取 $uri")
-        input.use { source ->
-            FileOutputStream(target).buffered(COPY_BUFFER_BYTES).use { output ->
-                val buf = ByteArray(COPY_BUFFER_BYTES)
-                while (true) {
-                    val n = source.read(buf)
-                    if (n < 0) break
-                    if (n > 0) {
-                        output.write(buf, 0, n)
-                        onChunk(n)
-                    }
-                }
-                output.flush()
-            }
         }
     }
 
@@ -1264,27 +1114,6 @@ class LanPipeNativePlugin(private val appActivity: Activity) : Plugin(appActivit
         } else {
             "$name ($index)"
         }
-    }
-
-    private fun uniqueTarget(dir: File, safeName: String): File {
-        var target = File(dir, safeName)
-        var index = 2
-        while (target.exists()) {
-            target = File(dir, withSuffix(safeName, index))
-            index++
-        }
-        return target
-    }
-
-    private fun sha256Hex(text: String): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
-        return digest.joinToString("") { "%02x".format(it) }
-    }
-
-    private fun readTextOrNull(file: File): String? = try {
-        if (file.isFile) file.readText(Charsets.UTF_8) else null
-    } catch (e: Exception) {
-        null
     }
 
     private fun querySize(uri: Uri): Long {

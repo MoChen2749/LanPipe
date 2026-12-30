@@ -45,9 +45,11 @@ mod firewall {
     }
 }
 
+mod android;
 mod mobile;
 pub mod net;
 pub mod settings;
+mod staging;
 
 use std::io::Write;
 
@@ -447,6 +449,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(settings::SettingsState::default())
         .manage(net::NetState::default())
+        .manage(staging::StagedState::default())
         .manage(BackdropState(std::sync::Mutex::new("none".to_string())))
         .setup(move |app| {
             log("setup: enter");
@@ -469,6 +472,11 @@ pub fn run() {
             settings::check_download_dir,
             settings::default_download_dir_path,
             settings::summarize_paths,
+            staging::stage_paths,
+            staging::stage_selection,
+            staging::remove_staged,
+            staging::clear_staged,
+            staging::staged_info,
             net::list_peers,
             net::announce_now,
             net::discovery_diag,

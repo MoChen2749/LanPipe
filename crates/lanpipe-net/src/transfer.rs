@@ -1130,10 +1130,32 @@ impl Drop for AbortOnDrop {
     }
 }
 
+/// 发送条目的内容来源：桌面/CLI 用真实路径；Android 用 SAF `content://` URI（发送时按需取 FD）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Source {
+    Path(PathBuf),
+    ContentUri(String),
+}
+
+/// 一个待发送条目的清单项 + 读取来源。
 #[derive(Clone)]
-struct SendItem {
-    entry: ManifestEntry,
-    source: PathBuf,
+pub struct SendItem {
+    pub entry: ManifestEntry,
+    pub source: Source,
+}
+
+/// 由应用层注入的内容 URI → 文件描述符解析器（仅 Android 实现）。
+///
+/// `open` 返回只读 FD 的所有权（调用方负责关闭，通常用 `File::from_raw_fd` 包装）；
+/// 实现必须是线程安全的，因为多条数据流会并发调用。
+pub trait FdOpener: Send + Sync {
+    fn open(&self, uri: &str) -> Result<i32, String>;
+}
+
+impl SendItem {
+    pub fn new(entry: ManifestEntry, source: Source) -> Self {
+        Self { entry, source }
+    }
 }
 
 /// 把一批路径转换成一个清单；顶层名字去重。
@@ -1169,7 +1191,7 @@ fn collect_entries(paths: &[PathBuf]) -> Result<(String, Vec<SendItem>, u64), St
                     mtime_ms: modified_ms(&meta),
                     is_dir: false,
                 },
-                source: path.clone(),
+                source: Source::Path(path.clone()),
             });
             total += meta.len();
             id += 1;
@@ -1196,7 +1218,7 @@ fn collect_entries(paths: &[PathBuf]) -> Result<(String, Vec<SendItem>, u64), St
                     mtime_ms: modified_ms(&meta),
                     is_dir: meta.is_dir(),
                 },
-                source: item.path().to_path_buf(),
+                source: Source::Path(item.path().to_path_buf()),
             });
             if !meta.is_dir() {
                 total += meta.len();
@@ -1305,8 +1327,45 @@ pub async fn send_paths_cancellable_named(
     cancel: CancelHandle,
     sender_name: String,
 ) -> Result<(), String> {
+    let (root_name, items, _total_bytes) = collect_entries(&paths)?;
+    send_items_cancellable_named(
+        target,
+        root_name,
+        items,
+        streams,
+        events,
+        cancel,
+        sender_name,
+        None,
+    )
+    .await
+}
+
+/// 发送一组已构建好的条目（清单项 + 来源）。桌面/CLI 由 `collect_entries` 得到；
+/// Android 由应用层按选择结果构建（`ContentUri` 来源经 `opener` 按需打开 FD，零暂存）。
+///
+/// `opener` 仅 `ContentUri` 条目使用：每条数据流在开始读某个文件时调用一次，取得只读 FD 后
+/// 包装成 `File` 顺序读取并计算 xxh64，读完随 `File` drop 自动关闭；重试/Resync 会重新打开。
+#[allow(clippy::too_many_arguments)]
+pub async fn send_items_cancellable_named(
+    target: SocketAddr,
+    root_name: String,
+    items: Vec<SendItem>,
+    streams: usize,
+    events: mpsc::UnboundedSender<TransferEvent>,
+    cancel: CancelHandle,
+    sender_name: String,
+    opener: Option<Arc<dyn FdOpener>>,
+) -> Result<(), String> {
+    if items.is_empty() || items.iter().all(|i| i.entry.is_dir) {
+        return Err("没有可发送的文件".into());
+    }
     let streams = streams.clamp(1, 8);
-    let (root_name, items, total_bytes) = collect_entries(&paths)?;
+    let total_bytes: u64 = items
+        .iter()
+        .filter(|i| !i.entry.is_dir)
+        .map(|i| i.entry.size)
+        .sum();
     let total_files = items.iter().filter(|i| !i.entry.is_dir).count() as u64;
     let session_id = uuid::Uuid::new_v4().to_string();
 
@@ -1423,6 +1482,7 @@ pub async fn send_paths_cancellable_named(
         Arc::clone(&files_done),
         Arc::clone(&hashes),
         cancel.clone(),
+        opener.clone(),
     );
     let joined = join_data_tasks(tasks).await;
     // 取消点：数据流全部中止后（数据任务自身也会在写块前检查取消）。
@@ -1554,6 +1614,7 @@ pub async fn send_paths_cancellable_named(
                     Arc::clone(&files_done),
                     Arc::clone(&hashes),
                     cancel.clone(),
+                    opener.clone(),
                 );
                 let joined = join_data_tasks(tasks).await;
                 if cancel.is_cancelled() {
@@ -1588,6 +1649,42 @@ pub async fn send_paths_cancellable_named(
     Ok(())
 }
 
+/// 打开一个发送条目的读取来源：路径直接 `File::open`；内容 URI 经注入的 `FdOpener`
+/// 在阻塞线程池中取只读 FD（binder 调用），再由 `File::from_raw_fd` 接管所有权。
+async fn open_send_item(
+    item: &SendItem,
+    opener: &Option<Arc<dyn FdOpener>>,
+) -> Result<File, String> {
+    match &item.source {
+        Source::Path(path) => File::open(path)
+            .await
+            .map_err(|e| format!("打开 {} 失败: {e}", path.display())),
+        Source::ContentUri(uri) => {
+            #[cfg(unix)]
+            {
+                use std::os::fd::FromRawFd;
+                let err = |e: String| format!("打开 {} 失败: {e}", item.entry.path);
+                let opener = opener
+                    .clone()
+                    .ok_or_else(|| err("未配置文件读取器".into()))?;
+                let uri = uri.clone();
+                let fd = tokio::task::spawn_blocking(move || opener.open(&uri))
+                    .await
+                    .map_err(|e| err(format!("读取任务异常: {e}")))?
+                    .map_err(err)?;
+                // SAFETY: opener 把 FD 所有权交给调用方；交给 std File 后由 File 负责关闭。
+                let std_file = unsafe { std::fs::File::from_raw_fd(fd) };
+                Ok(File::from_std(std_file))
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = (opener, uri);
+                Err(format!("打开 {} 失败: 当前平台不支持内容 URI", item.entry.path))
+            }
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn spawn_data_streams(
     target: SocketAddr,
@@ -1600,6 +1697,7 @@ fn spawn_data_streams(
     files_done: Arc<AtomicU64>,
     hashes: Arc<StdMutex<HashMap<u32, u64>>>,
     cancel: CancelHandle,
+    opener: Option<Arc<dyn FdOpener>>,
 ) -> Vec<JoinHandle<Result<(), String>>> {
     let queue: Arc<Mutex<VecDeque<SendItem>>> = Arc::new(Mutex::new(items.into_iter().collect()));
     let mut control = control;
@@ -1612,6 +1710,7 @@ fn spawn_data_streams(
         let events = events.clone();
         let cancel = cancel.clone();
         let sid = session_id.clone();
+        let opener = opener.clone();
         let control = if stream_index == 0 { control.take() } else { None };
         tasks.push(tokio::spawn(async move {
             if cancel.is_cancelled() {
@@ -1645,9 +1744,7 @@ fn spawn_data_streams(
                     q.pop_front()
                 };
                 let Some(item) = item else { break };
-                let mut file = File::open(&item.source)
-                    .await
-                    .map_err(|e| format!("打开 {} 失败: {e}", item.source.display()))?;
+                let mut file = open_send_item(&item, &opener).await?;
                 let mut buf = vec![0u8; DATA_CHUNK];
                 let mut offset = 0u64;
                 let mut hasher = Xxh64::new(0);

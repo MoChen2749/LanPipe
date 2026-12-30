@@ -1,12 +1,15 @@
-import type { AppConfig, LocalInfo, PeerView, TransferEvent } from "../api/tauri";
+import type { AppConfig, LocalInfo, PeerView, StagedInfo, TransferEvent } from "../api/tauri";
 
 export interface StagedSummary {
   files: number;
   bytes: number;
 }
 
-/** 单个暂存条目的总规模（key 为暂存的顶层路径）。 */
-export interface StagedEntrySize {
+/** 单个待发送条目的摘要（来自 Rust 暂存状态）。 */
+export interface StagedItemView {
+  name: string;
+  /** 发送清单里的顶层名（同名去重后 `name`、`name(2)`…），用于归集逐文件进度。 */
+  head: string;
   files: number;
   bytes: number;
 }
@@ -52,9 +55,8 @@ export interface AppState {
   settings: AppConfig | null;
   local: LocalInfo | null;
   peers: PeerView[];
-  staged: string[];
+  staged: StagedItemView[];
   stagedSummary: StagedSummary | null;
-  stagedDetail: Record<string, StagedEntrySize>;
   transfer: TransferView | null;
   history: HistoryEntry[];
   configPath: string | null;
@@ -68,7 +70,6 @@ const state: AppState = {
   peers: [],
   staged: [],
   stagedSummary: null,
-  stagedDetail: {},
   transfer: null,
   history: [],
   configPath: null,
@@ -129,20 +130,16 @@ export function setPeers(peers: PeerView[]): void {
   notify();
 }
 
-export function setStaged(
-  paths: string[],
-  summary: StagedSummary | null,
-  detail: Record<string, StagedEntrySize> = {},
-): void {
-  state.staged = paths;
-  state.stagedSummary = summary;
-  state.stagedDetail = detail;
-  notify();
-}
-
-export function removeStaged(path: string): void {
-  state.staged = state.staged.filter((p) => p !== path);
-  delete state.stagedDetail[path];
+/** 用后端的暂存摘要同步前端视图。 */
+export function setStaged(info: StagedInfo): void {
+  state.staged = info.items.map((it) => ({
+    name: it.name,
+    head: it.head,
+    files: it.files,
+    bytes: it.bytes,
+  }));
+  state.stagedSummary =
+    state.staged.length > 0 ? { files: info.files, bytes: info.bytes } : null;
   notify();
 }
 

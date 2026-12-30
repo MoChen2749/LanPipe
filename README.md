@@ -112,7 +112,7 @@ npx tauri android build --apk --debug --target aarch64   # 真机（arm64）
 npx tauri android build --apk --debug --target x86_64    # 模拟器（x86_64）
 ```
 
-产物在 `apps/desktop/src-tauri/gen/android/app/build/outputs/apk/universal/debug/`。`adb install -r` 安装后即可收发文件；接收目录为应用外部私有目录（`Android/data/com.lanpipe.desktop/files/Download/LanPipe/`），选择发送文件走系统文件选择器并拷贝到缓存后再发送。详细验证记录见 [docs/mobile/android-verification.md](docs/mobile/android-verification.md)。
+产物在 `apps/desktop/src-tauri/gen/android/app/build/outputs/apk/universal/debug/`。`adb install -r` 安装后即可收发文件；接收目录为应用外部私有目录（`Android/data/com.lanpipe.desktop/files/Download/LanPipe/`）。选择发送文件/文件夹（或经系统分享进入）为**零暂存**：不复制到应用目录，发送时按需读取 `content://`（Android 10+ 无需存储权限；授予「所有文件访问」等直读权限时直接读取真实路径），待发列表只保留引用与统计。详细验证记录见 [docs/mobile/android-verification.md](docs/mobile/android-verification.md)。
 
 ## 5. 使用说明
 

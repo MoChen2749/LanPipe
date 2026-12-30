@@ -1,5 +1,5 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import { api, type AppConfig, type PeerView } from "./api/tauri";
+import { api, type AppConfig, type PeerView, type SelectionItem } from "./api/tauri";
 import {
   applyTransferEvent,
   getState,
@@ -10,11 +10,9 @@ import {
   setSettings,
   setStaged,
   setTransfer,
-  type StagedEntrySize,
 } from "./state/store";
 import { t } from "./i18n";
 import { isAndroid } from "./platform";
-import { baseName } from "./ui/format";
 import { actionSheet } from "./ui/sheet";
 
 let toastHandler: (text: string) => void = () => undefined;
@@ -45,6 +43,12 @@ export async function loadBootstrap(): Promise<void> {
       .catch(() => undefined);
   }
   await refreshPeers();
+  // 页面重新加载后同步待发送摘要（暂存状态的唯一真相在 Rust 侧）。
+  try {
+    setStaged(await api.stagedInfo());
+  } catch {
+    /* 暂存为空或后端未就绪时忽略 */
+  }
 }
 
 /**
@@ -106,65 +110,37 @@ export function handleTransferEvent(event: Parameters<typeof applyTransferEvent>
 export async function stagePaths(paths: string[]): Promise<void> {
   const incoming = paths.filter(Boolean);
   if (incoming.length === 0) return;
-  const prev = getState();
-  const merged = [...new Set([...prev.staged, ...incoming])];
-  // 只统计新增（或被重新选择）的条目：已有条目的统计结果直接复用，避免大目录被反复遍历。
-  const targets = merged.filter((p) => incoming.includes(p) || !prev.stagedDetail[p]);
   try {
-    // 每个顶层条目单独统计：逐文件进度需要「该条目总字节数」作分母
-    const detail: Record<string, StagedEntrySize> = {};
-    for (const p of merged) {
-      const cached = prev.stagedDetail[p];
-      if (cached && !incoming.includes(p)) detail[p] = cached;
-    }
-    await Promise.all(
-      targets.map(async (path) => {
-        try {
-          detail[path] = await api.summarizePaths([path]);
-        } catch {
-          /* 统计失败时退回整体汇总 */
-        }
-      }),
-    );
-    let files = 0;
-    let bytes = 0;
-    let missing = false;
-    for (const p of merged) {
-      const own = detail[p];
-      if (own) {
-        files += own.files;
-        bytes += own.bytes;
-      } else {
-        missing = true;
-      }
-    }
-    let summary: { files: number; bytes: number } = { files, bytes };
-    if (missing) {
-      try {
-        summary = await api.summarizePaths(merged);
-      } catch {
-        /* 保留部分汇总 */
-      }
-    }
-    setStaged(merged, summary, detail);
+    setStaged(await api.stagePaths(incoming));
   } catch (err) {
     toast(String(err));
   }
 }
 
-export function clearStaged(): void {
-  setStaged([], null);
+/** Android 选择结果（直读路径或 content URI 清单）暂存到 Rust；不复制、不扫描统计。 */
+export async function stageSelection(items: SelectionItem[]): Promise<void> {
+  if (items.length === 0) return;
+  try {
+    setStaged(await api.stageSelection(items));
+  } catch (err) {
+    toast(String(err));
+  }
 }
 
-export function removeStaged(path: string): void {
-  const next = getState().staged.filter((p) => p !== path);
-  if (next.length === 0) {
-    setStaged([], null);
-    return;
+export async function clearStaged(): Promise<void> {
+  try {
+    setStaged(await api.clearStaged());
+  } catch (err) {
+    toast(String(err));
   }
-  const detail = { ...getState().stagedDetail };
-  delete detail[path];
-  void api.summarizePaths(next).then((summary) => setStaged(next, summary, detail));
+}
+
+export async function removeStaged(index: number): Promise<void> {
+  try {
+    setStaged(await api.removeStaged(index));
+  } catch (err) {
+    toast(String(err));
+  }
 }
 
 /**
@@ -179,22 +155,8 @@ function startImportProgress(): () => void {
     try {
       const p = await api.androidPickProgress();
       if (stopped) return;
-      if (p.active) {
-        if (p.phase === "scan") {
-          toast(t("send.import.scan", { files: String(p.files) }));
-        } else if (p.phase === "copy") {
-          const total = Math.max(p.totalFiles, p.files);
-          const percent = total > 0 ? Math.min(100, Math.round((p.files / total) * 100)) : 0;
-          toast(
-            t("send.import.copy", {
-              percent: String(percent),
-              files: String(p.files),
-              total: String(total),
-            }),
-          );
-        } else if (p.phase === "verify") {
-          toast(t("send.import.verify"));
-        }
+      if (p.active && p.phase === "scan") {
+        toast(t("send.import.scan", { files: String(p.files) }));
       }
     } catch {
       /* 进度查询失败不影响导入本身 */
@@ -212,8 +174,8 @@ export async function pickFiles(): Promise<void> {
   if (isAndroid) {
     const stopProgress = startImportProgress();
     try {
-      const paths = await api.androidPickFiles();
-      if (paths.length > 0) await stagePaths(paths);
+      const items = await api.androidPickFiles();
+      if (items.length > 0) await stageSelection(items);
       return;
     } catch (err) {
       // 原生选择器失败时不要静默回退到桌面插件（Android 上不可用，表现为「点了没反应」）
@@ -234,8 +196,8 @@ export async function pickFolder(): Promise<void> {
   if (isAndroid) {
     const stopProgress = startImportProgress();
     try {
-      const paths = await api.androidPickFolder();
-      if (paths.length > 0) await stagePaths(paths);
+      const items = await api.androidPickFolder();
+      if (items.length > 0) await stageSelection(items);
       return;
     } catch (err) {
       if (import.meta.env.DEV) console.warn("[lanpipe] android_pick_folder failed", err);
@@ -252,18 +214,14 @@ export async function pickFolder(): Promise<void> {
 
 /** 发送开始时先用暂存统计填总量，避免进度事件到达前显示 0/0。 */
 function stagedTotals(state: ReturnType<typeof getState>): { files: number; bytes: number } {
+  if (state.stagedSummary) {
+    return { files: state.stagedSummary.files, bytes: state.stagedSummary.bytes };
+  }
   let files = 0;
   let bytes = 0;
-  for (const path of state.staged) {
-    const detail = state.stagedDetail[path];
-    if (detail) {
-      files += detail.files;
-      bytes += detail.bytes;
-    }
-  }
-  if (files === 0 && state.stagedSummary) {
-    files = state.stagedSummary.files;
-    bytes = state.stagedSummary.bytes;
+  for (const item of state.staged) {
+    files += item.files;
+    bytes += item.bytes;
   }
   return { files, bytes };
 }
@@ -276,7 +234,7 @@ export async function sendTo(peer: PeerView): Promise<void> {
   const name = peer.name || peer.shortId;
   const totals = stagedTotals(state);
   try {
-    await api.startSend(peer.addr, state.staged, state.settings?.transfer.streams);
+    await api.startSend(peer.addr, state.settings?.transfer.streams);
   } catch (err) {
     // 连接/握手失败时不要切到传输视图，直接提示原因，页面保持原样。
     toast(t("toast.sendFailed", { message: String(err) }));
@@ -286,7 +244,7 @@ export async function sendTo(peer: PeerView): Promise<void> {
     direction: "send",
     sessionId: `send-${Date.now()}`,
     peerName: name,
-    rootName: state.staged.map((p) => baseName(p)).join("、"),
+    rootName: state.staged.map((it) => it.name).join("、"),
     filesDone: 0,
     filesTotal: totals.files,
     bytesDone: 0,
@@ -308,7 +266,7 @@ export async function sendToAddr(addr: string): Promise<void> {
   }
   const totals = stagedTotals(state);
   try {
-    await api.startSend(addr, state.staged, state.settings?.transfer.streams);
+    await api.startSend(addr, state.settings?.transfer.streams);
   } catch (err) {
     toast(t("toast.sendFailed", { message: String(err) }));
     return;
@@ -317,7 +275,7 @@ export async function sendToAddr(addr: string): Promise<void> {
     direction: "send",
     sessionId: `send-${Date.now()}`,
     peerName: addr,
-    rootName: state.staged.map((p) => baseName(p)).join("、"),
+    rootName: state.staged.map((it) => it.name).join("、"),
     filesDone: 0,
     filesTotal: totals.files,
     bytesDone: 0,
