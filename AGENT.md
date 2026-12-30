@@ -17,6 +17,7 @@
 - 误提交但**尚未推送**：立即重写提交记录撤销该提交（`git reset`/`rebase`/`commit --amend` 清理内容），确保该提交不出现在任何将被推送的历史中。
 - 误提交且**已推送**：立即重写历史移除该提交并 `git push --force` 覆盖远端分支与相关引用（tag 等），严禁该提交继续停留在 GitHub；并检查其他引用是否残留。
 - 技术栈/依赖库/平台与协议名称（如 Rust、Tauri、Windows、Android、Fluent 2、LP/1 等）不属于上述限制；提交前用 `git grep` 自查。
+- **禁止**在用户明确允许前把 `dev` 线内容推送到 `master`（包括 `git push origin dev:master`、`git push origin master` 等）；只有用户明确说「推送到 master / 同步到 master」时才执行。
 
 ---
 
