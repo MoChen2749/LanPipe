@@ -10,6 +10,16 @@
 
 ---
 
+## 0. 公共仓库内容红线（强制，2026-12-30）
+
+- **禁止**任何进入 git 提交的内容（文档、代码注释、提交信息、截图、文件名、示例、URL 等）提及其他应用、产品、竞品或参考实现（含传输软件及其源码、PR/issue、截图、对比与调研）。
+- 需要参考其他应用/项目的调研笔记、对比、源码摘录**只保存在仓库外的本地工作目录**（如 `F:\Projects\lanpipe-work\research\`），不得复制、移动或提交进仓库。
+- 误提交但**尚未推送**：立即重写提交记录撤销该提交（`git reset`/`rebase`/`commit --amend` 清理内容），确保该提交不出现在任何将被推送的历史中。
+- 误提交且**已推送**：立即重写历史移除该提交并 `git push --force` 覆盖远端分支与相关引用（tag 等），严禁该提交继续停留在 GitHub；并检查其他引用是否残留。
+- 技术栈/依赖库/平台与协议名称（如 Rust、Tauri、Windows、Android、Fluent 2、LP/1 等）不属于上述限制；提交前用 `git grep` 自查。
+
+---
+
 ## 1. 一句话
 
 **LanPipe = 局域网"拖进去 → 点设备 → 传完"的游戏/大目录传输工具**：接收端零额外磁盘、海量小文件尽量跑满带宽、单 exe、无控制台窗口、跨平台。
@@ -1536,3 +1546,17 @@ ot_required），诊断页新增「本地网络权限」行：已授予 / 未授
 - 同名条目逐文件进度修复复测（重编 debug APK）：暂存 `bigtree`（2,402 文件 / 3.41 MiB，直读 `Download/bigtree`）与 `bigtree`（60 文件 / 92.1 KiB，直读 `Download/alt/bigtree`）；发送中截图 `docs/mobile/android-same-name-progress.png` 显示两行各自独立进度（首行 390 KiB / 3.41 MiB 带进度条，第二行 0 B / 92.1 KiB）；接收 `INCOMING root=LanPipe-1798564838 files=2462 bytes=3674994`、`RECEIVED files=2462 bytes=3674994 elapsed_ms=56227`；`cmp_tree` 校验 `bigtree` 与原树一致、`bigtree(2)` 与原 `bigtree/dir00`（60 文件）内容集合/相对路径完全一致。
 - 构建：`npm run build`、`tools/check-i18n.mjs`（used=225 defined=251 missing none）通过；`cargo check --release --features custom-protocol -p lanpipe`（Windows 目标）通过；Android 重新构建：`artifacts\LanPipe_0.1.3_x86_64-android-debug.apk`（SHA256 `fdae480305717c65560196d392bd22eeb87e24a27074c3138ad57ba45d4a8d9c`）、`artifacts\LanPipe_0.1.3_arm64-android.apk`（8,502,505 B，SHA256 `67111379fa98d21ee4d437277361c0d7e3cde2d10425f455ac41061c81137c86`；release APK 使用 debug keystore 签名，仅供安装测试）。
 - 已知限制：未授予「所有文件访问」时只能逐文件经 SAF 读取，超大目录耗时且占用应用私有目录空间（仅保留最近 8 次导入）；建议大目录先在「设置」开启「所有文件访问」以走直读零拷贝。真机建议用新的 `arm64` release APK 复测。
+
+### 16.46 Android 零暂存发送方案（2026-12-30，实施中）
+
+**背景**：用户指出「暂存违背 0 暂存、直接传输大文件、高速的初衷」，要求 Android 端免暂存方案（最低 Android 10，核心是 0 暂存、压低存储与内存占用）。§16.45 的导入拷贝路径（未授「所有文件访问」时逐文件 SAF 拷贝到 `files/imports/`，模拟器 2402 文件/3.58 MB 耗时 10 分 28 秒）与分享 Intent 拷缓存（`cacheDir/imports/shared-*`）正是需要被取代的对象。
+
+**方案（已定，按此实施）**：
+- **选择侧**：`pickFiles`/`pickFolder` 不再拷贝——SAF 选择结果只保留 `content://` URI + 元数据；目录仅扫描元数据（`collectTree` 已按稳定顺序遍历），每个子文件用 `DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)` 生成 URI；`size<0` 时用 `fstat(fd)` 补全，`mtime` 缺失取 0（清单摘要仍稳定，L1 续传可匹配）。直读路径（已授「所有文件访问」等）仍返回真实路径。分享 Intent 直接取 `EXTRA_STREAM` 的 `content://` URI，不再拷 cache。
+- **传输核心**：Rust `crates/lanpipe-net/src/transfer.rs` 增加 `Source::{Path, ContentUri}`、`trait FdOpener`（`open(&uri) -> Result<RawFd, String>`）与 `send_entries_cancellable`；`send_paths_*` 保留给桌面/CLI。`spawn_data_streams` 中 `ContentUri` 经 resolver 取 FD → `std::fs::File::from_raw_fd` → `tokio::fs::File::from_std` 顺序流式读（RAII 关闭）；重试/Resync 重新打开 FD，续传跳过项不开 FD；读循环、DATA 帧、流式 xxh64、进度、取消点、`FileDone` 不变。每文件只需打开一次 FD（无需预哈希遍历）。
+- **Android 桥**：Kotlin `SafBridge.openFd(context, uri)`（`ContentResolver.openFileDescriptor(uri,"r")` → `ParcelFileDescriptor.detachFd()`，所有权交 Rust）；Rust `android.rs` 用 `ndk_context::android_context()`（tao 已初始化）+ `jni 0.21`（已在 Cargo.lock）在 `spawn_blocking` 线程 `attach_current_thread` 调静态方法；不使用 `Webview::jni_handle().exec()`（它经 `MainPipe` 派发到 WebView 主线程，逐文件调用会排队阻塞主线程）。JNI/FD 仅在 Android 目标编译，桌面零影响。
+- **暂存状态**：桌面/Android 的待发列表统一由 Rust 保管（结构化 selection/路径 + 摘要），JS 只持有摘要（label/文件数/字节数），不把大目录清单放在 JS 内存；`start_send` 从 Rust 状态构建 `SendItem`；减少内存与 IPC 体积。`files/imports`、`cache/imports` 的拷贝/校验/清单复用逻辑删除；应用启动时清理遗留的 `files/imports`、`cache/imports` 目录回收空间。
+- **版本策略（最低 Android 10）**：SAF `content://` + 按需 FD 覆盖 Android 10–17，不需要任何存储权限，是所有版本的统一基线；真实路径直读仅作为 11+ 有权限时的加速（`MANAGE_EXTERNAL_STORAGE` 已实现；11–12 媒体文件可用 `READ_EXTERNAL_STORAGE` 直读、13+ `READ_MEDIA_*` 作为后续可选增强）。Android 10 的 `requestLegacyExternalStorage` 官方仅保证 targetSdk≤29，对 targetSdk 37 的表现不可靠，**不依赖**（失败即 SAF FD，不退回拷贝）。Android 17（API 37）存储/SAF/MediaStore 无行为变化。
+- **风险与边界**：部分云盘 provider 返回非可 seek 的 pipe（我们顺序读，无影响）；`size=-1`/`mtime` 缺失（fstat/0）；FD 生命周期（所有权交 Rust，错误/取消/重试依赖 RAII 关闭，压测检查 `/proc/<pid>/fd` 无泄漏）；授权失效/文件移动 → 明确报错；小文件大量 open 开销（4 并发下每文件 0.2–1 ms，后续可优化）。
+- **性能预估**：读取与直读同量级（无用户态拷贝）；2402 文件打开开销约 0.5–2 s，对比现拷贝 10 分 28 秒；选择阶段仅扫描（2402 文件约 1 s）；零额外磁盘占用。
+- **调研依据**：完整调研笔记（含外部实现核对与链接）按 §0 红线保存在仓库外本地工作目录（不进入 git）。
